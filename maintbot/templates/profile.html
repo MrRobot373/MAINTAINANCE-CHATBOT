@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block title %}Profile{% endblock %}
+{% block content %}
+<header class="heading">
+  <h1>{{ "Choose your password" if g.user.must_change_password else g.user.name }}</h1>
+  <form method="post" action="{{ url_for('accounts.logout') }}">{{ ui.csrf() }}<button class="quiet">Sign out</button></form>
+</header>
+{% if not g.user.must_change_password %}
+<section class="panel">
+  <h2>Your details</h2>
+  <p class="hint">Signed in as {{ g.user.username }}, {{ g.user.role }}. {{ ROLES[g.user.role] }}. Only an admin can change your role.</p>
+  <form method="post" action="{{ url_for('accounts.profile') }}">
+    {{ ui.csrf() }}
+    <div class="grid">
+      {{ ui.field("Name", "name", g.user.name, maxlength=80, autocomplete="name") }}
+      {{ ui.field("Phone", "phone", g.user.phone, type="tel", required=false, maxlength=30, autocomplete="tel") }}
+    </div>
+    <button class="primary">Save details</button>
+  </form>
+</section>
+{% endif %}
+<section class="panel">
+  <h2>{{ "Replace the temporary password" if g.user.must_change_password else "Change password" }}</h2>
+  <form method="post" action="{{ url_for('accounts.change_password') }}">
+    {{ ui.csrf() }}
+    <input type="hidden" name="username" value="{{ g.user.username }}" autocomplete="username">
+    <div class="grid">
+      {{ ui.field("Current password", "current", type="password", autocomplete="current-password") }}
+      {{ ui.field("New password", "new", type="password", autocomplete="new-password", minlength=10, maxlength=200, hint="At least 10 characters") }}
+      {{ ui.field("New password again", "repeat", type="password", autocomplete="new-password", minlength=10, maxlength=200) }}
+    </div>
+    <button class="primary">Change password</button>
+  </form>
+</section>
+{% endblock %}

@@ -97,3 +97,10 @@ def test_provider_choice():
     assert isinstance(create_client(Config(llm_base_url="https://x", llm_model="m")), OpenAICompatibleClient)
     with pytest.raises(ValueError, match="LLM_MODEL"):
         create_client(Config(llm_base_url="https://x"))
+
+
+def test_gives_up_on_a_model_that_only_thinks(monkeypatch):
+    monkeypatch.setattr(llm, "FIRST_TEXT_SECONDS", -1)
+    thinking = gemini({"text": "hmm", "thought": True})
+    with pytest.raises(LLMError, match="No text"):
+        list(GeminiClient("k", "m", transport((200, [thinking, thinking]))).stream("s", MESSAGES))

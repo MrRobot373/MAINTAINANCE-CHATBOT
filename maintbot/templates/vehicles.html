@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Vehicles{% endblock %}
+{% block content %}
+<header class="heading">
+  <h1>Which machine are you working on?</h1>
+  {% if can('engineer') %}<a class="primary" href="{{ url_for('vehicles.new') }}">Add vehicle</a>{% endif %}
+</header>
+{% if types|length > 1 %}
+<nav class="filter" aria-label="Vehicle type">
+  <a href="{{ url_for('vehicles.index') }}" {% if not chosen %}aria-current="true"{% endif %}>All</a>
+  {% for type in types %}<a href="{{ url_for('vehicles.index', type=type) }}" {% if type == chosen %}aria-current="true"{% endif %}>{{ type }}</a>{% endfor %}
+</nav>
+{% endif %}
+{% if vehicles %}
+<ul class="fleet">
+  {% for v in vehicles %}
+  <li>
+    <a href="{{ url_for('assistant.show', vehicle_id=v.id) }}">
+      <span class="shot {{ v.image.split('-')[0] or 'blank' }}">
+        {% if not v.image.startswith('photo') %}<b aria-hidden="true">{{ v.model }}</b>{% endif %}
+        {% if v.image %}<img src="{{ url_for('vehicles.image', vehicle_id=v.id, v=v.image[-13:-5]) }}" alt="" loading="lazy">{% endif %}
+      </span>
+      <strong>{{ v.make }} {{ v.model }}</strong>
+      <span>{{ v.type }}</span>
+      <small>{{ v.manuals }} manual{{ '' if v.manuals == 1 else 's' }}, {{ v.faults }} fault record{{ '' if v.faults == 1 else 's' }}</small>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>No vehicles yet. {{ "Add the first one, then upload its manuals." if can('engineer') else "Ask an engineer or admin to add them." }}</p>
+{% endif %}
+{% endblock %}

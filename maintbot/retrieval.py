@@ -1,23 +1,18 @@
 """Hybrid retrieval: dense embeddings and BM25, merged with reciprocal rank fusion."""
 
-import hashlib
-import logging
 import math
-import os
 import re
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 
 from .embedder import Embedder
 from .knowledge import Document
 
-log = logging.getLogger(__name__)
-
 RRF_K = 60
 CANDIDATES = 20
+MAX_FAULTS = 3
 # Below this cosine similarity a document is treated as unrelated to the question.
 # Tuned on evals/retrieval.json: see `python -m evals.run`.
 MIN_SIMILARITY = 0.22
@@ -61,41 +56,18 @@ class Hit:
 
 
 class Retriever:
-    def __init__(self, documents: list[Document], embedder: Embedder, cache_dir: Path | None = None):
-        if not documents:
-            raise ValueError("The knowledge base is empty")
-        self.documents = documents
-        self._embedder = embedder
-        self._bm25 = BM25([d.search_text for d in documents])
-        self._vectors = self._load_or_embed(cache_dir)
+    """Searches one vehicle's documents. Rows of `vectors` match `documents`."""
 
-    def _load_or_embed(self, cache_dir: Path | None) -> np.ndarray:
-        """Reuse saved vectors when the indexed text has not changed."""
-        texts = [d.search_text for d in self.documents]
-        if cache_dir is None:
-            return self._embedder.encode(texts)
-        digest = hashlib.sha256("\x00".join(texts).encode()).hexdigest()[:16]
-        path = cache_dir / f"vectors-{digest}.npy"
-        try:
-            return np.load(path, allow_pickle=False)
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError, EOFError) as error:
-            log.warning("Ignoring unreadable vector cache: %s", error)
-        log.info("Embedding %d documents", len(texts))
-        vectors = self._embedder.encode(texts)
-        try:
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            partial = path.with_suffix(f".{os.getpid()}.tmp")
-            with partial.open("wb") as file:
-                np.save(file, vectors)
-            os.replace(partial, path)
-        except OSError as error:  # read-only filesystem: carry on from memory
-            log.warning("Could not cache vectors: %s", error)
-        return vectors
+    def __init__(self, documents: list[Document], vectors: np.ndarray, embedder: Embedder):
+        self.documents = documents
+        self._vectors = vectors
+        self._embedder = embedder
+        self._bm25 = BM25([d.search_text for d in documents]) if documents else None
 
     def search(self, queries: list[str], k: int) -> list[Hit]:
         """Best documents for any of the queries, dropping unrelated ones."""
+        if not self.documents:
+            return []
         fused = np.zeros(len(self.documents))
         best = np.full(len(self.documents), -1.0)
         for query, vector in zip(queries, self._embedder.encode(queries), strict=True):
@@ -107,4 +79,8 @@ class Retriever:
                     if scores[i] > 0:
                         fused[i] += 1 / (RRF_K + rank + 1)
         order = [i for i in np.argsort(-fused, kind="stable") if fused[i] > 0 and best[i] >= MIN_SIMILARITY]
+        # Short fault records tend to outrank manual pages, so cap them when both match.
+        if any(self.documents[i].kind == "manual" for i in order):
+            faults = [i for i in order if self.documents[i].kind == "fault"][MAX_FAULTS:]
+            order = [i for i in order if i not in set(faults)]
         return [Hit(self.documents[i], float(best[i])) for i in order[:k]]

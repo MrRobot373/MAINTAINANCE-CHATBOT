@@ -1,14 +1,6 @@
 const $ = (id) => document.getElementById(id);
-const STORE = "sy35u-chat";
-
-// Where each group of systems sits on the picture, as a percentage of its size.
-const ZONES = [
-  { name: "Engine bay", x: 20, y: 60, systems: ["Engine", "Cooling", "Fuel", "DPF/Emissions"] },
-  { name: "Cab", x: 27, y: 38, systems: ["Electrical", "HVAC", "Monitor"] },
-  { name: "Boom hydraulics", x: 60, y: 21, systems: ["Hydraulic"] },
-  { name: "Attachment", x: 79, y: 71, systems: ["Auxiliary Hydraulics"] },
-  { name: "Tracks", x: 17, y: 85, systems: ["Final Drive"] },
-];
+const page = JSON.parse($("page").textContent);
+const STORE = `chat-${page.user}-${page.vehicle}`;
 
 let messages = [];
 let request = null; // AbortController while an answer is streaming
@@ -19,51 +11,48 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-/* Machine picture and fault list */
+/* Machine picture and known faults */
 
-function showZone(zone, faults) {
+function showFaults(name, systems) {
   for (const button of $("zones").children) {
-    button.setAttribute("aria-pressed", String(button.textContent === zone.name));
+    button.setAttribute("aria-pressed", String(button.textContent === name));
   }
-  const groups = zone.systems.flatMap((system) => {
-    const list = faults.filter((f) => f.system === system);
-    if (!list.length) return [];
-    const items = list.map((f) => {
-      const button = el("button", { type: "button", textContent: f.symptom });
-      button.addEventListener("click", () => ask(f.symptom));
-      return el("li", {}, button);
-    });
-    const heading = zone.systems.length > 1 ? [el("h3", { textContent: system })] : [];
-    return [...heading, el("ul", {}, ...items)];
+  const groups = systems.flatMap((system) => {
+    const items = page.faults
+      .filter((f) => f.system === system)
+      .map((f) => {
+        const button = el("button", { type: "button", textContent: f.symptom });
+        button.addEventListener("click", () => ask(f.symptom));
+        return el("li", {}, button);
+      });
+    if (!items.length) return [];
+    return [...(systems.length > 1 ? [el("h3", { textContent: system })] : []), el("ul", {}, ...items)];
   });
-  $("faults").replaceChildren(el("h2", { textContent: `${zone.name}: known faults` }), ...groups);
+  const heading = name ? `${name}: known faults` : "Known faults";
+  $("faults").replaceChildren(...(groups.length ? [el("h2", { textContent: heading }), ...groups] : []));
 }
 
-async function loadMachine() {
-  try {
-    const response = await fetch("/api/faults");
-    if (!response.ok) throw new Error(response.status);
-    const faults = await response.json();
-    const placed = new Set(ZONES.flatMap((z) => z.systems));
-    const other = [...new Set(faults.map((f) => f.system))].filter((s) => !placed.has(s));
-    const zones = other.length ? [...ZONES, { name: "Other", x: 88, y: 94, systems: other }] : ZONES;
-    for (const zone of zones) {
-      const button = el("button", { type: "button", className: "zone", textContent: zone.name });
-      button.style.left = `${zone.x}%`;
-      button.style.top = `${zone.y}%`;
-      button.addEventListener("click", () => showZone(zone, faults));
-      $("zones").append(button);
-    }
-    showZone(zones[0], faults);
-  } catch {
-    $("faults").textContent = "Known faults did not load. Reload the page, or ask your question in the chat.";
+function setUpMachine() {
+  const systems = [...new Set(page.faults.map((f) => f.system))];
+  const zones = page.hotspots.filter((z) => z.systems.some((s) => systems.includes(s)));
+  const placed = new Set(zones.flatMap((z) => z.systems));
+  const other = systems.filter((s) => !placed.has(s));
+  if (zones.length && other.length) zones.push({ name: "Other", x: 88, y: 94, systems: other });
+  for (const zone of zones) {
+    const button = el("button", { type: "button", className: "zone", textContent: zone.name });
+    button.style.left = `${zone.x}%`;
+    button.style.top = `${zone.y}%`;
+    button.addEventListener("click", () => showFaults(zone.name, zone.systems));
+    $("zones").append(button);
   }
+  if (zones.length) showFaults(zones[0].name, zones[0].systems);
+  else showFaults("", systems);
 }
 
 function toggleMachine(open) {
   document.body.classList.toggle("show-machine", open);
   $("showMachine").setAttribute("aria-expanded", String(open));
-  $("showMachine").textContent = open ? "Back to chat" : "Known faults";
+  $("showMachine").textContent = open ? "Back to chat" : "Machine";
 }
 
 /* Answers */
@@ -86,7 +75,7 @@ function linkCitations(root, count, onCite) {
         if (numbers.some((n) => n < 1 || n > count)) return [part];
         return numbers.map((n) => {
           const button = el("button", { type: "button", className: "cite", textContent: n });
-          button.setAttribute("aria-label", `Show record ${n}`);
+          button.setAttribute("aria-label", `Show source ${n}`);
           button.addEventListener("click", () => onCite(n));
           return button;
         });
@@ -118,13 +107,24 @@ function sourceItem(source, n) {
     }
     item.append(list);
   } else {
-    item.append(el("p", { textContent: source.text }));
+    const { manual, page: number } = source.fields;
+    item.append(el("p", { className: "extract", textContent: source.text }));
+    const link = el("a", { href: `/manuals/${manual}${number ? `#page=${number}` : ""}`, target: "_blank", rel: "noopener" });
+    if (number) {
+      // Diagrams are not in the text, so show the page itself.
+      const picture = el("img", { loading: "lazy", src: `/manuals/${manual}/pages/${number}`, alt: `Page ${number} of the manual` });
+      picture.addEventListener("error", () => picture.remove());
+      link.append(picture, `Open the manual at page ${number}`);
+    } else {
+      link.append("Open the manual");
+    }
+    item.append(link);
   }
   return item;
 }
 
 function createAnswer() {
-  const body = el("div", { className: "body" }, el("p", { className: "waiting", textContent: "Checking the fault records" }));
+  const body = el("div", { className: "body" }, el("p", { className: "waiting", textContent: "Checking the manuals and fault records" }));
   const extras = el("div");
   const root = el("article", { className: "answer" }, body, extras);
   $("thread").append(root);
@@ -162,13 +162,13 @@ function createAnswer() {
     render();
     if (!state.text) body.replaceChildren();
     if (mode === "records") {
-      note("This answer comes straight from the fault records. The AI model is not available right now.");
+      note("The AI model is not available right now, so this is copied straight from the manuals and fault records.");
     }
     if (state.text && state.sources.length) {
       const count = state.sources.length;
       extras.append(
         el("details", { className: "sources" },
-          el("summary", { textContent: count === 1 ? "1 matching record" : `${count} matching records` }),
+          el("summary", { textContent: count === 1 ? "1 source" : `${count} sources` }),
           ...state.sources.map((s, i) => sourceItem(s, i + 1))),
       );
     }
@@ -284,9 +284,9 @@ async function ask(text) {
   };
 
   try {
-    const response = await fetch("/api/chat", {
+    const response = await fetch(`/api/vehicles/${page.vehicle}/chat`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf"]').content },
       body: JSON.stringify({
         messages: [...messages, { role: "user", content: text }].map(({ role, content }) => ({ role, content })),
         web: $("web")?.checked ?? false,
@@ -296,6 +296,7 @@ async function ask(text) {
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       fail(body.error || "The server could not answer. Try again in a moment.");
+      if (response.status === 401) answer.root.append(el("a", { href: "/login", textContent: "Sign in" }));
     } else {
       let finished = false;
       for await (const [event, data] of readEvents(response)) {
@@ -393,4 +394,4 @@ for (const button of document.querySelectorAll("[data-ask]")) {
 }
 
 restore();
-loadMachine();
+setUpMachine();

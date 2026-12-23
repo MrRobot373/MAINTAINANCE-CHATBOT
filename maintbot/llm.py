@@ -13,7 +13,8 @@ from .config import Config
 log = logging.getLogger(__name__)
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent"
-TIMEOUT = httpx.Timeout(60, connect=10)
+FIRST_TEXT_SECONDS = 45  # reasoning models can think for minutes: people on site cannot wait that long
+TIMEOUT = httpx.Timeout(FIRST_TEXT_SECONDS, connect=10)
 RETRY_STATUSES = {500, 502, 503, 504}
 MAX_OUTPUT_TOKENS = 8192
 
@@ -61,6 +62,18 @@ def _stream_json(client: httpx.Client, url: str, headers: dict, payload: dict) -
         time.sleep(0.8)
 
 
+class _Patience:
+    """Gives up on an answer that has not started within FIRST_TEXT_SECONDS."""
+
+    def __init__(self):
+        self._deadline = time.monotonic() + FIRST_TEXT_SECONDS
+        self.answering = False
+
+    def check(self):
+        if not self.answering and time.monotonic() > self._deadline:
+            raise LLMError(f"No text after {FIRST_TEXT_SECONDS} seconds")
+
+
 class GeminiClient:
     supports_web = True
 
@@ -82,10 +95,13 @@ class GeminiClient:
         if web:
             payload["tools"] = [{"google_search": {}}]
         links, suggestions = {}, ""
+        patience = _Patience()
         for event in _stream_json(self._http, self._url, self._headers, payload):
+            patience.check()
             for candidate in event.get("candidates", [])[:1]:
                 for part in candidate.get("content", {}).get("parts", []):
                     if part.get("text") and not part.get("thought"):
+                        patience.answering = True
                         yield part["text"]
                 grounding = candidate.get("groundingMetadata", {})
                 for chunk in grounding.get("groundingChunks", []):
@@ -112,9 +128,12 @@ class OpenAICompatibleClient:
             "messages": [{"role": "system", "content": system}, *messages],
             "stream": True,
         }
+        patience = _Patience()
         for event in _stream_json(self._http, self._url, self._headers, payload):
+            patience.check()
             for choice in event.get("choices", [])[:1]:
                 if text := (choice.get("delta") or {}).get("content"):
+                    patience.answering = True
                     yield text
 
 

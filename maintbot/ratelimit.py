@@ -6,7 +6,7 @@ from collections import deque
 
 
 class RateLimiter:
-    def __init__(self, per_minute: int, per_day: int, clock=time.monotonic):
+    def __init__(self, per_minute: int, per_day: float = float("inf"), clock=time.monotonic):
         self._per_minute = per_minute
         self._per_day = per_day
         self._clock = clock

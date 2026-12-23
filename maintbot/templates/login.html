@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block title %}Sign in{% endblock %}
+{% block body_class %}entry{% endblock %}
+{% block page %}
+<main class="signin" data-clear-chats>
+  <h1>GMS Maintenance</h1>
+  {% if ready %}
+  <form method="post">
+    {{ ui.csrf() }}
+    {{ ui.error(error) }}
+    {{ ui.field("Username", "username", username or "", autocomplete="username", autocapitalize="none", spellcheck="false", autofocus=true) }}
+    {{ ui.field("Password", "password", type="password", autocomplete="current-password") }}
+    <button class="primary">Sign in</button>
+    <p class="hint">No account, or forgot your password? Ask your admin.</p>
+  </form>
+  {% else %}
+  <p>No accounts exist yet. Set <code>ADMIN_USERNAME</code> and <code>ADMIN_PASSWORD</code> on the server and restart it to create the first admin.</p>
+  {% endif %}
+</main>
+{% endblock %}

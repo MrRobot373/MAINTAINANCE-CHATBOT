@@ -5,7 +5,7 @@ from pathlib import Path
 
 from maintbot.config import Config
 from maintbot.embedder import Embedder
-from maintbot.knowledge import load_knowledge
+from maintbot.knowledge import fault_document, load_faults
 from maintbot.retrieval import Retriever
 
 CASES = Path(__file__).with_name("retrieval.json")
@@ -38,11 +38,16 @@ def evaluate(retriever: Retriever, k: int) -> dict:
     }
 
 
+def bundled_retriever(config: Config) -> Retriever:
+    """The fault records that ship with the app, without a database."""
+    embedder = Embedder(config.model_dir)
+    documents = [fault_document(n, r) for n, r in enumerate(load_faults(config.seed_dir / "faults.json"), 1)]
+    return Retriever(documents, embedder.encode([d.search_text for d in documents]), embedder)
+
+
 if __name__ == "__main__":
     config = Config()
-    result = evaluate(
-        Retriever(load_knowledge(config.knowledge_dir), Embedder(config.model_dir)), config.top_k
-    )
+    result = evaluate(bundled_retriever(config), config.top_k)
     for question, found in result.pop("misses"):
         print(f"  not first: {question!r} -> {found}")
     for name, value in result.items():

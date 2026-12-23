@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block title %}Accounts{% endblock %}
+{% macro role_select(selected) %}
+<select name="role" aria-label="Role">{% for role in ROLES %}<option value="{{ role }}" {% if role == selected %}selected{% endif %}>{{ role|capitalize }}</option>{% endfor %}</select>
+{% endmacro %}
+{% block content %}
+<header class="heading"><h1>Accounts</h1></header>
+
+<section class="panel">
+  <h2>Add a person</h2>
+  <form method="post">
+    {{ ui.csrf() }}
+    <div class="grid">
+      {{ ui.field("Name", "name", maxlength=80, autocomplete="off") }}
+      {{ ui.field("Username", "username", maxlength=40, autocomplete="off", autocapitalize="none", spellcheck="false") }}
+      {{ ui.field("Phone", "phone", type="tel", required=false, maxlength=30, autocomplete="off") }}
+      {{ ui.field("Temporary password", "password", minlength=10, maxlength=200, autocomplete="off", hint="At least 10 characters. They replace it when they first sign in.") }}
+    </div>
+    <fieldset>
+      <legend>Role</legend>
+      {% for role, summary in ROLES.items() %}
+      <label class="choice"><input type="radio" name="role" value="{{ role }}" {% if loop.first %}checked{% endif %}><span><b>{{ role|capitalize }}</b> {{ summary }}</span></label>
+      {% endfor %}
+    </fieldset>
+    <button class="primary">Create account</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>People</h2>
+  <ul class="rows">
+    {% for u in users %}
+    <li>
+      <div>{{ u.name }}<small>{{ u.username }}{% if u.phone %}, {{ u.phone }}{% endif %}{% if not u.active %}. Deactivated{% elif u.must_change_password %}. Has not chosen a password yet{% endif %}</small></div>
+      <form class="inline" method="post" action="{{ url_for('accounts.update_access', user_id=u.id) }}">
+        {{ ui.csrf() }}{{ role_select(u.role) }}
+        <label class="choice"><input type="checkbox" name="active" {% if u.active %}checked{% endif %}> Active</label>
+        <button class="quiet" aria-label="Save access for {{ u.name }}">Save</button>
+      </form>
+      {% if u.id != g.user.id %}
+      <details>
+        <summary>Reset password</summary>
+        <form class="inline" method="post" action="{{ url_for('accounts.reset_password', user_id=u.id) }}">
+          {{ ui.csrf() }}<input type="text" name="password" minlength="10" maxlength="200" required autocomplete="off" aria-label="Temporary password for {{ u.name }}" placeholder="Temporary password">
+          <button class="quiet">Reset</button>
+        </form>
+      </details>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

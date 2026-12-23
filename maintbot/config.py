@@ -17,6 +17,11 @@ def _int(name: str, default: int) -> int:
         raise ValueError(f"{name} must be a whole number, got {raw!r}") from None
 
 
+def _bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name, "").strip().lower()
+    return raw in {"1", "true", "yes", "on"} if raw else default
+
+
 @dataclass(frozen=True)
 class Config:
     # Language model. Gemini is used when GEMINI_API_KEY is set; otherwise any
@@ -28,31 +33,44 @@ class Config:
     llm_api_key: str = ""
     llm_model: str = ""
 
-    # Retrieval
-    knowledge_dir: Path = ROOT / "knowledge"
+    # Storage: the database, uploaded manuals and vehicle images all live here.
+    data_dir: Path = ROOT / "data"
+    seed_dir: Path = ROOT / "knowledge"
     model_dir: Path = ROOT / "models" / "all-MiniLM-L6-v2"
-    cache_dir: Path = ROOT / ".cache"
-    top_k: int = 4
+    max_upload_mb: int = 100
 
-    # Limits
+    # Accounts
+    secret_key: str = ""  # generated and kept in data_dir when empty
+    admin_username: str = ""  # used once, to create the first account
+    admin_password: str = ""
+    cookie_secure: bool = False
+
+    # Retrieval and limits
+    top_k: int = 6
     max_message_chars: int = 2000
     max_history_turns: int = 10
     rate_limit_per_minute: int = 12
-    rate_limit_per_day: int = 1000  # across all visitors: caps model spend
+    rate_limit_per_day: int = 1000  # across all users: caps model spend
     trusted_proxy_hops: int = 0
 
     @classmethod
     def from_env(cls) -> "Config":
-        env = os.environ.get
+        def text(name: str, default: str = "") -> str:
+            return os.environ.get(name, "").strip() or default
+
         return cls(
-            gemini_api_key=env("GEMINI_API_KEY", "").strip(),
-            gemini_model=env("GEMINI_MODEL", "").strip() or cls.gemini_model,
-            web_search=env("WEB_SEARCH", "true").strip().lower() in {"1", "true", "yes", "on"},
-            llm_base_url=env("LLM_BASE_URL", "").strip().rstrip("/"),
-            llm_api_key=env("LLM_API_KEY", "").strip(),
-            llm_model=env("LLM_MODEL", "").strip(),
-            knowledge_dir=Path(env("KNOWLEDGE_DIR") or cls.knowledge_dir),
-            cache_dir=Path(env("CACHE_DIR") or cls.cache_dir),
+            gemini_api_key=text("GEMINI_API_KEY"),
+            gemini_model=text("GEMINI_MODEL", cls.gemini_model),
+            web_search=_bool("WEB_SEARCH", cls.web_search),
+            llm_base_url=text("LLM_BASE_URL").rstrip("/"),
+            llm_api_key=text("LLM_API_KEY"),
+            llm_model=text("LLM_MODEL"),
+            data_dir=Path(text("DATA_DIR") or cls.data_dir),
+            max_upload_mb=_int("MAX_UPLOAD_MB", cls.max_upload_mb),
+            secret_key=text("SECRET_KEY"),
+            admin_username=text("ADMIN_USERNAME"),
+            admin_password=os.environ.get("ADMIN_PASSWORD", ""),
+            cookie_secure=_bool("COOKIE_SECURE", cls.cookie_secure),
             rate_limit_per_minute=_int("RATE_LIMIT_PER_MINUTE", cls.rate_limit_per_minute),
             rate_limit_per_day=_int("RATE_LIMIT_PER_DAY", cls.rate_limit_per_day),
             trusted_proxy_hops=_int("TRUSTED_PROXY_HOPS", cls.trusted_proxy_hops),

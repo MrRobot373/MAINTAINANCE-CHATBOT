@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
-.cache/
+data/
 .env
 .venv/
 venv/

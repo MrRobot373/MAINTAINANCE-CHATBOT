@@ -1,0 +1,3 @@
+{% for category, message in get_flashed_messages(with_categories=true) %}
+<p class="flash {{ 'bad' if category == 'bad' }}" role="{{ 'alert' if category == 'bad' else 'status' }}">{{ message }}</p>
+{% endfor %}

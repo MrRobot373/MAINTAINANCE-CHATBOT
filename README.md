@@ -1,13 +1,25 @@
-# SY35U maintenance assistant
+# GMS Maintenance
 
-A chatbot that helps operators and technicians find and fix faults on the SANY SY35U mini excavator.
-It searches a set of fault records, answers with step-by-step guidance, and cites the records it used.
+An assistant for people who repair and operate heavy vehicles. Pick a machine, describe the problem, and
+get an answer drawn from that machine's own manuals and fault records, with the page it came from.
 
-- **Cited answers.** Every `[1]` opens the record behind it. The model is told not to invent figures.
-- **Works without a model.** With no API key, or if the model fails, it answers straight from the records.
-- **Faults by system.** Pick a part of the machine in the picture to see its known faults.
-- **Bring your own manuals.** Drop PDF, Markdown or text files into `knowledge/manuals`.
-- **Small.** No PyTorch and no database.
+- **A manual for every vehicle.** Upload PDF, Markdown or text manuals. Each vehicle is searched on its own,
+  so answers never mix machines.
+- **Shows the page.** Every `[1]` in an answer opens its source, with a picture of the manual page.
+- **Answers fit the person.** Workers get safe checks and what to report. Technicians get repair steps.
+- **Works without a model.** With no API key, or if the model fails, it shows the matching extracts.
+- **Small.** One Python process, SQLite, no GPU and no PyTorch.
+
+## Roles
+
+Each role can do everything the one above it can. Only admins create accounts; there is no public sign-up.
+
+| Role | Can do |
+| --- | --- |
+| Worker | Ask questions and get operator-level checks |
+| Technician | Get full repair steps |
+| Engineer | Add and edit vehicles, pictures, manuals and fault records |
+| Admin | Create accounts, change roles, reset passwords, deactivate people |
 
 ## Run it
 
@@ -16,76 +28,84 @@ Needs Python 3.12 or later.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+export ADMIN_USERNAME=admin ADMIN_PASSWORD='choose-a-long-one'
 export GEMINI_API_KEY=...   # optional, from https://aistudio.google.com/apikey
 python main.py              # http://localhost:10000
 ```
 
-With Docker: `docker build -t sy35u . && docker run -p 10000:10000 -e GEMINI_API_KEY sy35u`
+The admin account is created on the first start only. After that, change the password on the profile page.
+The app starts with one vehicle, the SANY SY35U, and its 21 fault records.
+
+With Docker:
+
+```bash
+docker build -t gms-maintenance .
+docker run -p 10000:10000 -v gms-data:/data -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD -e GEMINI_API_KEY gms-maintenance
+```
 
 ## Settings
 
-All settings are environment variables. `.env.example` lists them; the app does not read `.env` files itself.
+All settings are environment variables. The app does not read `.env` files itself.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | none | The first admin account |
+| `DATA_DIR` | `data` | Database, manuals and pictures. **Back this folder up** |
+| `SECRET_KEY` | generated | Signs login cookies |
+| `COOKIE_SECURE` | `false` | Set to `true` behind HTTPS |
+| `MAX_UPLOAD_MB` | `100` | Largest manual |
 | `GEMINI_API_KEY` | none | Turns on Gemini answers |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | Which Gemini model to use |
 | `WEB_SEARCH` | `true` | Offers Google Search grounding (Gemini only) |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | none | Any OpenAI-compatible endpoint, used when there is no Gemini key |
-| `RATE_LIMIT_PER_MINUTE` | `12` | Questions per visitor |
-| `RATE_LIMIT_PER_DAY` | `1000` | Questions from all visitors together, to cap spend |
-| `TRUSTED_PROXY_HOPS` | `0` | Reverse proxies in front of the app, used to find the visitor's address |
-| `KNOWLEDGE_DIR`, `CACHE_DIR` | in the repository | Where to read knowledge and keep vectors |
+| `RATE_LIMIT_PER_MINUTE` | `12` | Questions per person |
+| `RATE_LIMIT_PER_DAY` | `1000` | Questions from everyone together, to cap spend |
+| `TRUSTED_PROXY_HOPS` | `0` | Reverse proxies in front of the app |
 
 ## Deploy on Render
 
-`render.yaml` has everything except the key: set `GEMINI_API_KEY` in the Render dashboard.
-For a service that was not created from the blueprint, copy the build command, start command and
-`PYTHON_VERSION` from that file into its settings.
+1. Create the service from `render.yaml` and enter `ADMIN_PASSWORD` and `GEMINI_API_KEY` when asked.
+   For an existing service, copy the commands and variables from that file into its settings.
+2. **Add a disk.** Without one, Render erases accounts, vehicles and manuals on every deploy and restart.
+   Disks need a paid plan. The lines to uncomment are in `render.yaml`.
 
-Rate limits are kept in memory, so run one worker. To run several, move them to a shared store such as Redis.
+Run a single worker: rate limits, indexing and the search index live in that process.
 
 ## How it works
 
 ```
-question ─► embeddings (MiniLM, ONNX) ─┐
-         └► keywords (BM25) ───────────┴► merge ─► drop unrelated ─► prompt ─► model ─► streamed answer
+manual ─► pages ─► short extracts ─► embeddings ─► SQLite
+                                                     │
+question ─► embedding + keywords ─► best extracts for this vehicle ─► prompt ─► model ─► cited answer
 ```
 
 | Path | What it does |
 | --- | --- |
-| `maintbot/knowledge.py` | Loads and checks fault records, splits manuals into extracts |
-| `maintbot/embedder.py`, `retrieval.py` | Embeddings and hybrid search |
-| `maintbot/llm.py` | Gemini and OpenAI-compatible streaming clients |
-| `maintbot/chat.py` | Prompt, fallback answers, event stream |
-| `maintbot/web.py` | Routes, validation, security headers |
-| `knowledge/faults.json` | The fault records |
+| `maintbot/web.py` | Starts the app and guards every request |
+| `maintbot/auth.py`, `views/accounts.py` | Accounts, roles, sign-in |
+| `maintbot/library.py`, `views/vehicles.py` | Vehicles, pictures, manuals, indexing |
+| `maintbot/knowledge.py` | Reads manuals and splits them into extracts |
+| `maintbot/embedder.py`, `retrieval.py` | Embeddings (MiniLM on ONNX) and hybrid search |
+| `maintbot/chat.py`, `llm.py`, `views/assistant.py` | Prompt, model clients, chat page |
+| `knowledge/` | The bundled SY35U data, loaded into a new database |
 
-Questions written in a non-Latin script are translated to English by the model before searching.
+Good to know:
 
-### API
-
-`POST /api/chat` takes `{"messages": [{"role": "user", "content": "..."}], "web": false}` and returns
-server-sent events: `sources`, `token` (repeated), optionally `web` or `error`, then `done`.
-`GET /api/faults` lists the records and `GET /healthz` reports status.
-
-## Improve the knowledge
-
-There are 21 fault records, so this is where work pays off most.
-
-1. Add records to `knowledge/faults.json`, or manuals to `knowledge/manuals`.
-2. Run `python -m maintbot.ingest` to check and index them. Duplicates and missing fields are rejected.
-3. Add real questions to `evals/retrieval.json` and run `python -m evals.run`.
+- Scanned manuals need text recognition (OCR) before uploading. The manual list says how many pages could not be read.
+- Diagrams are not searched, only the text around them. The page picture under each answer shows them.
+- Search works on English text. Questions in other scripts are translated by the model first.
+- Chats are kept in the browser tab and cleared at sign-out. They are not stored on the server.
 
 ## Develop
 
 ```bash
 pip install -r requirements-dev.txt
 ruff check . && ruff format --check . && pytest
+python -m evals.run   # search quality on the bundled records
 ```
 
 `scripts/export_embedder.py` rebuilds the ONNX model from the original weights.
 
 ## Limits
 
-Answers are guidance, not a replacement for the SY35U manual or a qualified technician.
+Answers are guidance, not a replacement for the manual or a qualified technician.

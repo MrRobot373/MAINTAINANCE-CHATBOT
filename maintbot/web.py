@@ -1,62 +1,36 @@
-"""Flask application: pages, chat API and health check."""
+"""Flask application: sets everything up, guards every request, and handles errors."""
 
-import json
 import logging
+from datetime import timedelta
 
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from . import auth
 from .chat import ChatService
 from .config import Config
+from .db import Database
 from .embedder import Embedder
-from .knowledge import load_knowledge
+from .library import Library
 from .llm import create_client
 from .ratelimit import RateLimiter
-from .retrieval import Retriever
+from .views import accounts, assistant, vehicles
 
 log = logging.getLogger(__name__)
 
-# Inline styles are allowed only for Google's search-suggestion markup, which is
-# shown in a sandboxed frame that cannot run scripts.
+# Inline styles are needed for Google's search-suggestion markup, which is shown in a
+# sandboxed frame that cannot run scripts.
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
     "font-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; "
     "frame-ancestors 'none'"
 )
-MAX_HISTORY_CHARS = 6000
-
-
-class BadRequest(ValueError):
-    """A problem with the request, worded for the person using the app."""
-
-
-def parse_chat(data, config: Config) -> tuple[list[dict], bool]:
-    if not isinstance(data, dict) or not isinstance(data.get("messages"), list):
-        raise BadRequest("Send a JSON object with a list of messages.")
-    messages = []
-    for item in data["messages"][-config.max_history_turns :]:
-        if (
-            not isinstance(item, dict)
-            or item.get("role") not in ("user", "assistant")
-            or not isinstance(item.get("content"), str)
-        ):
-            raise BadRequest("Each message needs a role and text content.")
-        if content := item["content"].strip():
-            messages.append({"role": item["role"], "content": content})
-    if not messages or messages[-1]["role"] != "user":
-        raise BadRequest("Enter a question first.")
-    if len(messages[-1]["content"]) > config.max_message_chars:
-        raise BadRequest(f"Keep the question under {config.max_message_chars} characters.")
-    while messages[0]["role"] != "user":  # models expect the user to speak first
-        messages.pop(0)
-    for message in messages[:-1]:  # old turns are context only, so trimming beats rejecting
-        message["content"] = message["content"][:MAX_HISTORY_CHARS]
-    return messages, data.get("web") is True
-
-
-def sse(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+PUBLIC = {"accounts.login", "health", "static"}
+# Pages still open to someone who has to replace a temporary password.
+BEFORE_PASSWORD_CHANGE = {"accounts.profile", "accounts.change_password", "accounts.logout"}
+UPLOADS = {"vehicles.create", "vehicles.update", "vehicles.add_manual"}
+SMALL_BODY = 256 * 1024
 
 
 def create_app(config: Config | None = None, llm="auto") -> Flask:
@@ -64,67 +38,106 @@ def create_app(config: Config | None = None, llm="auto") -> Flask:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     config = config or Config.from_env()
     client = create_client(config) if llm == "auto" else llm
-    documents = load_knowledge(config.knowledge_dir)
-    retriever = Retriever(documents, Embedder(config.model_dir), config.cache_dir)
-    chat = ChatService(retriever, client, config.top_k, config.web_search)
-    limiter = RateLimiter(config.rate_limit_per_minute, config.rate_limit_per_day)
-    log.info("Ready: %d documents, model=%s", len(documents), client.name if client else "none")
+    config.data_dir.mkdir(parents=True, exist_ok=True)
+    db = Database(config.data_dir / "maintbot.db")
+    library = Library(db, Embedder(config.model_dir), config.data_dir)
+    if db.is_new:
+        library.seed(config.seed_dir)
+    library.resume()
+    if db.one("SELECT 1 FROM users") is None:
+        if config.admin_username and config.admin_password:
+            auth.create_user(
+                db, config.admin_username, "Administrator", "admin", config.admin_password, must_change=False
+            )
+            log.info("Created the first admin account")
+        else:
+            log.warning("No accounts yet: set ADMIN_USERNAME and ADMIN_PASSWORD, then restart")
     if client is None:
-        log.warning("No language model configured: answers come straight from the fault records")
+        log.warning("No language model configured: answers come straight from manuals and records")
+    log.info("Ready: model=%s", client.name if client else "none")
 
     app = Flask(__name__)
-    app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
+    app.config.update(
+        SECRET_KEY=auth.load_secret_key(config.secret_key, config.data_dir),
+        MAX_CONTENT_LENGTH=SMALL_BODY,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=config.cookie_secure,
+        PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+    )
     if config.trusted_proxy_hops:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=config.trusted_proxy_hops, x_proto=1)
+    app.extensions.update(
+        settings=config,
+        db=db,
+        library=library,
+        chat=ChatService(client, config.top_k, config.web_search),
+        chat_limiter=RateLimiter(config.rate_limit_per_minute, config.rate_limit_per_day),
+        login_limiter=RateLimiter(per_minute=5),
+        address_limiter=RateLimiter(per_minute=30),
+    )
+    app.jinja_env.globals.update(csrf_token=auth.csrf_token, can=auth.can, ROLES=auth.ROLES)
+    for blueprint in (accounts.blueprint, vehicles.blueprint, assistant.blueprint):
+        app.register_blueprint(blueprint)
 
-    @app.get("/")
-    def home():
-        return render_template("index.html", max_chars=config.max_message_chars, web=chat.web_available)
+    def wants_json() -> bool:
+        return request.path.startswith("/api/")
 
-    @app.get("/api/faults")
-    def faults():
-        return jsonify([d.fields for d in documents if d.kind == "fault"])
+    @app.before_request
+    def guard():
+        """Everything needs an account unless it is listed in PUBLIC."""
+        g.user = None
+        if request.endpoint in ("static", "health"):
+            return None
+        g.user = auth.current_user(db)
+        if g.user is None and request.endpoint not in PUBLIC:
+            if wants_json():
+                abort(401, "Your session has ended. Sign in again.")
+            here = request.full_path.rstrip("?") if request.method == "GET" else None
+            return redirect(url_for("accounts.login", next=here if here != "/" else None))
+        if g.user and g.user["must_change_password"] and request.endpoint not in BEFORE_PASSWORD_CHANGE:
+            if wants_json():
+                abort(403, "Choose your own password first.")
+            return redirect(url_for("accounts.profile"))
+        if request.method == "POST":
+            if request.endpoint in UPLOADS and auth.can("engineer"):
+                request.max_content_length = config.max_upload_mb * 1024 * 1024
+            sent = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
+            if not auth.csrf_ok(sent):
+                abort(400, "This page was open too long. Go back, reload it and try again.")
+        return None
 
     @app.get("/healthz")
     def health():
-        return jsonify(status="ok", documents=len(documents), model=client.name if client else None)
-
-    @app.post("/api/chat")
-    def ask():
-        messages, web = parse_chat(request.get_json(), config)
-        if wait := limiter.check(request.remote_addr or "unknown"):
-            when = f"{wait} seconds" if wait <= 60 else "a few hours"
-            response = jsonify(error=f"Too many questions at once. Try again in {when}.")
-            response.headers["Retry-After"] = str(wait)
-            return response, 429
-
-        def events():
-            try:
-                for event, data in chat.reply(messages, web):
-                    yield sse(event, data)
-            except Exception:
-                log.exception("Chat failed")
-                yield sse("error", {"message": "Something went wrong on the server. Try again."})
-
-        return Response(
-            events(),
-            mimetype="text/event-stream",
-            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-        )
-
-    @app.errorhandler(BadRequest)
-    def bad_request(error):
-        return jsonify(error=str(error)), 400
+        db.one("SELECT 1")
+        return jsonify(status="ok", model=client.name if client else None)
 
     @app.errorhandler(HTTPException)
     def http_error(error):
-        return jsonify(error=error.description), error.code
+        message = error.description
+        if error.code == 413:
+            message = f"That upload is too large. The limit is {config.max_upload_mb} MB."
+        if wants_json():
+            return jsonify(error=message), error.code
+        g.setdefault("user", None)
+        return render_template("error.html", code=error.code, message=message), error.code
+
+    @app.errorhandler(auth.AccountError)
+    def form_error(error):
+        flash(str(error), "bad")
+        return redirect(request.referrer if _same_site(request.referrer) else url_for("vehicles.index"))
 
     @app.after_request
     def secure(response):
-        response.headers["Content-Security-Policy"] = CSP
+        response.headers.setdefault("Content-Security-Policy", CSP)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Referrer-Policy"] = "same-origin"
+        if request.endpoint != "static":
+            response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     return app
+
+
+def _same_site(url: str | None) -> bool:
+    return bool(url) and url.startswith(request.host_url)
