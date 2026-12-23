@@ -1,6 +1,14 @@
 services:
   - type: web
     name: maintenance-chatbot
-    env: python
-    buildCommand: pip install -r requirements.txt
-    startCommand: python main.py
+    runtime: python
+    buildCommand: pip install -r requirements.txt && python -m maintbot.ingest
+    startCommand: gunicorn main:app
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: GEMINI_API_KEY
+        sync: false # Render asks for the value; it is never stored in this file
+      - key: TRUSTED_PROXY_HOPS
+        value: 1

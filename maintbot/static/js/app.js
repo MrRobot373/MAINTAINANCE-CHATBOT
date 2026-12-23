@@ -1,0 +1,396 @@
+const $ = (id) => document.getElementById(id);
+const STORE = "sy35u-chat";
+
+// Where each group of systems sits on the picture, as a percentage of its size.
+const ZONES = [
+  { name: "Engine bay", x: 20, y: 60, systems: ["Engine", "Cooling", "Fuel", "DPF/Emissions"] },
+  { name: "Cab", x: 27, y: 38, systems: ["Electrical", "HVAC", "Monitor"] },
+  { name: "Boom hydraulics", x: 60, y: 21, systems: ["Hydraulic"] },
+  { name: "Attachment", x: 79, y: 71, systems: ["Auxiliary Hydraulics"] },
+  { name: "Tracks", x: 17, y: 85, systems: ["Final Drive"] },
+];
+
+let messages = [];
+let request = null; // AbortController while an answer is streaming
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+/* Machine picture and fault list */
+
+function showZone(zone, faults) {
+  for (const button of $("zones").children) {
+    button.setAttribute("aria-pressed", String(button.textContent === zone.name));
+  }
+  const groups = zone.systems.flatMap((system) => {
+    const list = faults.filter((f) => f.system === system);
+    if (!list.length) return [];
+    const items = list.map((f) => {
+      const button = el("button", { type: "button", textContent: f.symptom });
+      button.addEventListener("click", () => ask(f.symptom));
+      return el("li", {}, button);
+    });
+    const heading = zone.systems.length > 1 ? [el("h3", { textContent: system })] : [];
+    return [...heading, el("ul", {}, ...items)];
+  });
+  $("faults").replaceChildren(el("h2", { textContent: `${zone.name}: known faults` }), ...groups);
+}
+
+async function loadMachine() {
+  try {
+    const response = await fetch("/api/faults");
+    if (!response.ok) throw new Error(response.status);
+    const faults = await response.json();
+    const placed = new Set(ZONES.flatMap((z) => z.systems));
+    const other = [...new Set(faults.map((f) => f.system))].filter((s) => !placed.has(s));
+    const zones = other.length ? [...ZONES, { name: "Other", x: 88, y: 94, systems: other }] : ZONES;
+    for (const zone of zones) {
+      const button = el("button", { type: "button", className: "zone", textContent: zone.name });
+      button.style.left = `${zone.x}%`;
+      button.style.top = `${zone.y}%`;
+      button.addEventListener("click", () => showZone(zone, faults));
+      $("zones").append(button);
+    }
+    showZone(zones[0], faults);
+  } catch {
+    $("faults").textContent = "Known faults did not load. Reload the page, or ask your question in the chat.";
+  }
+}
+
+function toggleMachine(open) {
+  document.body.classList.toggle("show-machine", open);
+  $("showMachine").setAttribute("aria-expanded", String(open));
+  $("showMachine").textContent = open ? "Back to chat" : "Known faults";
+}
+
+/* Answers */
+
+function linkCitations(root, count, onCite) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) {
+    if (/\[\d/.test(walker.currentNode.data) && !walker.currentNode.parentElement.closest("code, a")) {
+      nodes.push(walker.currentNode);
+    }
+  }
+  for (const node of nodes) {
+    // Matches [1] and [1, 3]
+    const parts = node.data.split(/(\[\d+(?:\s*,\s*\d+)*\])/);
+    node.replaceWith(
+      ...parts.flatMap((part, i) => {
+        if (i % 2 === 0) return part ? [part] : [];
+        const numbers = part.match(/\d+/g).map(Number);
+        if (numbers.some((n) => n < 1 || n > count)) return [part];
+        return numbers.map((n) => {
+          const button = el("button", { type: "button", className: "cite", textContent: n });
+          button.setAttribute("aria-label", `Show record ${n}`);
+          button.addEventListener("click", () => onCite(n));
+          return button;
+        });
+      }),
+    );
+  }
+}
+
+function wrapPrecautions(root) {
+  for (const heading of root.querySelectorAll("h2, h3")) {
+    if (!/precaution|safety|warning/i.test(heading.textContent)) continue;
+    const box = el("section", { className: "precautions" });
+    heading.before(box);
+    let node = heading;
+    while (node && (node === heading || !/^H[1-3]$/.test(node.nodeName))) {
+      const next = node.nextSibling;
+      box.append(node);
+      node = next;
+    }
+  }
+}
+
+function sourceItem(source, n) {
+  const item = el("div", { className: "source" }, el("h4", { textContent: `${n}. ${source.title}` }));
+  if (source.kind === "fault") {
+    const list = el("dl");
+    for (const [label, key] of [["Symptom", "symptom"], ["Clue", "clue"], ["Inspect", "inspection"], ["Fix", "action"], ["Record", "id"]]) {
+      list.append(el("dt", { textContent: label }), el("dd", { textContent: source.fields[key] }));
+    }
+    item.append(list);
+  } else {
+    item.append(el("p", { textContent: source.text }));
+  }
+  return item;
+}
+
+function createAnswer() {
+  const body = el("div", { className: "body" }, el("p", { className: "waiting", textContent: "Checking the fault records" }));
+  const extras = el("div");
+  const root = el("article", { className: "answer" }, body, extras);
+  $("thread").append(root);
+  const state = { text: "", sources: [], web: null };
+  let frame = 0;
+
+  function render() {
+    frame = 0;
+    if (!state.text) return;
+    body.innerHTML = DOMPurify.sanitize(marked.parse(state.text), {
+      FORBID_TAGS: ["img", "style", "form", "input", "button", "iframe", "video", "audio", "svg"],
+      FORBID_ATTR: ["style", "class", "id"],
+    });
+    for (const link of body.querySelectorAll("a")) Object.assign(link, { target: "_blank", rel: "noopener noreferrer" });
+    wrapPrecautions(body);
+    linkCitations(body, state.sources.length, showSource);
+  }
+
+  function showSource(n) {
+    const details = extras.querySelector(".sources");
+    if (!details) return;
+    details.open = true;
+    const item = details.querySelectorAll(".source")[n - 1];
+    for (const other of details.querySelectorAll(".lit")) other.classList.remove("lit");
+    item.classList.add("lit");
+    item.scrollIntoView({ block: "nearest" });
+  }
+
+  function note(text, bad = false) {
+    extras.append(el("p", { className: bad ? "note bad" : "note", textContent: text }));
+  }
+
+  function finish(mode) {
+    if (frame) cancelAnimationFrame(frame);
+    render();
+    if (!state.text) body.replaceChildren();
+    if (mode === "records") {
+      note("This answer comes straight from the fault records. The AI model is not available right now.");
+    }
+    if (state.text && state.sources.length) {
+      const count = state.sources.length;
+      extras.append(
+        el("details", { className: "sources" },
+          el("summary", { textContent: count === 1 ? "1 matching record" : `${count} matching records` }),
+          ...state.sources.map((s, i) => sourceItem(s, i + 1))),
+      );
+    }
+    if (state.web) {
+      if (state.web.links.length) {
+        const items = state.web.links.map((l) =>
+          el("li", {}, el("a", { href: l.url, textContent: l.title, target: "_blank", rel: "noopener noreferrer" })));
+        extras.append(el("p", { className: "note", textContent: "Web pages used" }), el("ul", { className: "links" }, ...items));
+      }
+      if (state.web.suggestions) {
+        const frameNode = el("iframe", { className: "suggestions", title: "Google Search suggestions" });
+        frameNode.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
+        frameNode.srcdoc = `<base target="_blank">${state.web.suggestions}`;
+        extras.append(frameNode);
+      }
+    }
+    if (state.text) {
+      const copy = el("button", { type: "button", className: "quiet", textContent: "Copy" });
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(state.text);
+          copy.textContent = "Copied";
+        } catch {
+          copy.textContent = "Copy failed";
+        }
+        setTimeout(() => (copy.textContent = "Copy"), 1800);
+      });
+      extras.append(el("div", { className: "actions" }, copy));
+    }
+  }
+
+  return {
+    root,
+    state,
+    note,
+    finish,
+    add(text) {
+      state.text += text;
+      frame ||= requestAnimationFrame(() => {
+        render();
+        followScroll();
+      });
+    },
+  };
+}
+
+/* Conversation */
+
+let following = true;
+const scroller = $("scroll");
+for (const gesture of ["wheel", "touchmove"]) {
+  scroller.addEventListener(gesture, () => (following = false), { passive: true });
+}
+// Follow the answer as it grows, but stop once the question reaches the top so its start stays in view.
+function followScroll() {
+  const question = [...$("thread").querySelectorAll(".asked")].at(-1);
+  if (!following || !question) return;
+  const top = question.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+  scroller.scrollTop = Math.min(scroller.scrollHeight - scroller.clientHeight, top - 12);
+}
+
+function save() {
+  try {
+    sessionStorage.setItem(STORE, JSON.stringify(messages));
+  } catch {
+    /* Private mode or full storage: the chat still works, it just will not survive a reload. */
+  }
+}
+
+function addQuestion(text) {
+  $("empty").hidden = true;
+  $("newChat").hidden = false;
+  const bubble = el("div", { className: "asked", textContent: text });
+  $("thread").append(bubble);
+  return bubble;
+}
+
+async function* readEvents(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop();
+    for (const block of blocks) {
+      const event = block.match(/^event: (.*)$/m)?.[1];
+      const data = block.match(/^data: (.*)$/m)?.[1];
+      if (event && data) yield [event, JSON.parse(data)];
+    }
+  }
+}
+
+async function ask(text) {
+  text = text.trim();
+  if (!text || request) return;
+  toggleMachine(false);
+  addQuestion(text);
+  const answer = createAnswer();
+  following = true;
+  followScroll();
+
+  const controller = new AbortController();
+  request = controller;
+  $("send").textContent = "Stop";
+  $("status").textContent = "Working on an answer";
+  let mode = "interrupted";
+  let failed = false;
+  const fail = (message) => {
+    failed = true;
+    answer.note(message, true);
+  };
+
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: [...messages, { role: "user", content: text }].map(({ role, content }) => ({ role, content })),
+        web: $("web")?.checked ?? false,
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      fail(body.error || "The server could not answer. Try again in a moment.");
+    } else {
+      let finished = false;
+      for await (const [event, data] of readEvents(response)) {
+        if (event === "sources") answer.state.sources = data.sources;
+        else if (event === "token") answer.add(data.text);
+        else if (event === "web") answer.state.web = data;
+        else if (event === "error") fail(data.message);
+        else if (event === "done") [mode, finished] = [data.mode, true];
+      }
+      if (!finished && !failed) fail("The connection dropped before the answer finished. Ask again.");
+    }
+  } catch (error) {
+    if (error.name === "AbortError") answer.note("Stopped.");
+    else fail("Could not reach the server. Check your connection and ask again.");
+  }
+
+  if (request !== controller) return; // a new chat was started meanwhile
+  request = null;
+  answer.finish(mode);
+  $("send").textContent = "Ask";
+  $("status").textContent = failed ? "The answer failed" : "Answer ready";
+  if (answer.state.text) {
+    messages.push(
+      { role: "user", content: text },
+      { role: "assistant", content: answer.state.text, sources: answer.state.sources, web: answer.state.web, mode },
+    );
+    save();
+  } else if (!$("question").value) {
+    $("question").value = text; // nothing came back: keep the question ready to resend
+    resize();
+  }
+  followScroll();
+}
+
+function newChat() {
+  request?.abort();
+  request = null;
+  messages = [];
+  save();
+  for (const node of $("thread").querySelectorAll(".asked, .answer")) node.remove();
+  $("empty").hidden = false;
+  $("newChat").hidden = true;
+  $("send").textContent = "Ask";
+  toggleMachine(false);
+  $("question").focus();
+}
+
+function restore() {
+  try {
+    messages = JSON.parse(sessionStorage.getItem(STORE)) || [];
+  } catch {
+    messages = [];
+  }
+  for (const message of messages) {
+    if (message.role === "user") {
+      addQuestion(message.content);
+    } else {
+      const answer = createAnswer();
+      Object.assign(answer.state, { text: message.content, sources: message.sources || [], web: message.web });
+      answer.finish(message.mode);
+    }
+  }
+  followScroll();
+}
+
+function resize() {
+  const box = $("question");
+  box.style.height = "auto";
+  box.style.height = `${box.scrollHeight}px`;
+}
+
+$("composer").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (request) {
+    request.abort();
+    return;
+  }
+  const text = $("question").value;
+  if (!text.trim()) return;
+  $("question").value = "";
+  resize();
+  ask(text);
+});
+$("question").addEventListener("input", resize);
+$("question").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    if (!request) $("composer").requestSubmit();
+  }
+});
+$("newChat").addEventListener("click", newChat);
+$("showMachine").addEventListener("click", () => toggleMachine(!document.body.classList.contains("show-machine")));
+for (const button of document.querySelectorAll("[data-ask]")) {
+  button.addEventListener("click", () => ask(button.dataset.ask));
+}
+
+restore();
+loadMachine();

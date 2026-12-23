@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SY35U maintenance assistant</title>
+  <meta name="description" content="Find and fix faults on the SANY SY35U mini excavator.">
+  <meta name="theme-color" content="#d9dfe2">
+  <link rel="icon" href="{{ url_for('static', filename='img/icon.svg') }}" type="image/svg+xml">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/archivo.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <script src="{{ url_for('static', filename='vendor/marked.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='vendor/purify.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}" type="module"></script>
+</head>
+<body>
+  <section class="machine" id="machine" aria-label="Known faults by system">
+    <div class="stage">
+      <p class="decal" aria-hidden="true">SY35U</p>
+      <img src="{{ url_for('static', filename='img/sy35u.png') }}" width="536" height="484" alt="SANY SY35U mini excavator, seen from the front right">
+      <div id="zones"></div>
+    </div>
+    <div class="faults" id="faults" aria-live="polite"></div>
+  </section>
+
+  <main class="chat">
+    <header class="bar">
+      <h1>SY35U maintenance assistant</h1>
+      <button type="button" class="quiet only-narrow" id="showMachine" aria-expanded="false" aria-controls="machine">Known faults</button>
+      <button type="button" class="quiet" id="newChat" hidden>New chat</button>
+    </header>
+
+    <div class="scroll" id="scroll">
+      <div class="thread" id="thread">
+        <div class="empty" id="empty">
+          <h2>What is the machine doing?</h2>
+          <p>Describe the symptom, or pick a part of the machine to see its known faults. Answers show the record they came from.</p>
+          <ul class="examples">
+            <li><button type="button" data-ask="The boom won't move when I pull the joystick">The boom won't move when I pull the joystick</button></li>
+            <li><button type="button" data-ask="It ran out of fuel, now it cranks but won't start">It ran out of fuel, now it cranks but won't start</button></li>
+            <li><button type="button" data-ask="There's a grinding noise when it travels">There's a grinding noise when it travels</button></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <form class="composer" id="composer">
+      <label for="question" class="sr">Your question</label>
+      <div class="field">
+        <textarea id="question" rows="1" maxlength="{{ max_chars }}" placeholder="Describe the problem" autocomplete="off"></textarea>
+        <button type="submit" id="send">Ask</button>
+      </div>
+      <div class="under">
+        {% if web %}<label class="web"><input type="checkbox" id="web" checked> Also search the web</label>{% endif %}
+        <p>Check figures and safety-critical work against the SY35U manual.</p>
+      </div>
+    </form>
+  </main>
+  <div class="sr" id="status" role="status"></div>
+</body>
+</html>

@@ -1,0 +1,212 @@
+[
+  {
+    "id": "FR-01",
+    "system": "Auxiliary Hydraulics",
+    "part": "Control Switch",
+    "issue": "Input Failure",
+    "symptom": "Joystick button does not trigger tool",
+    "clue": "Circuit not activated",
+    "inspection": "Inspect switch wiring and monitor",
+    "action": "Repair wiring or replace switch"
+  },
+  {
+    "id": "FR-02",
+    "system": "Auxiliary Hydraulics",
+    "part": "Flow Setting",
+    "issue": "Tool Not Working",
+    "symptom": "Breaker or auger not responding",
+    "clue": "Wrong flow configuration",
+    "inspection": "Monitor flow rate screen",
+    "action": "Adjust flow settings on monitor"
+  },
+  {
+    "id": "FR-03",
+    "system": "Cooling",
+    "part": "Cooling Fan",
+    "issue": "Electrical Fault",
+    "symptom": "Fan not turning",
+    "clue": "Overheat without air circulation",
+    "inspection": "Inspect fan fuse and connectors",
+    "action": "Replace fan motor or fuse"
+  },
+  {
+    "id": "FR-04",
+    "system": "Cooling",
+    "part": "Radiator",
+    "issue": "Blocked Airflow",
+    "symptom": "Engine overheating",
+    "clue": "External debris or dirt",
+    "inspection": "Visual inspection of fins",
+    "action": "Clean radiator externally and flush if needed"
+  },
+  {
+    "id": "FR-05",
+    "system": "DPF/Emissions",
+    "part": "DPF Regen",
+    "issue": "Regen Failure",
+    "symptom": "DPF warning light on",
+    "clue": "Inhibit switch ON or improper engine temp",
+    "inspection": "DPF screen and regen history",
+    "action": "Disable inhibit and perform stationary regen"
+  },
+  {
+    "id": "FR-06",
+    "system": "DPF/Emissions",
+    "part": "Soot Accumulation",
+    "issue": "Performance Issue",
+    "symptom": "Loss of power, high fuel use",
+    "clue": "Monitor shows regen request repeatedly",
+    "inspection": "Check soot level and backpressure",
+    "action": "Run full regen or service DPF physically"
+  },
+  {
+    "id": "FR-07",
+    "system": "Electrical",
+    "part": "Alternator",
+    "issue": "Charge Failure",
+    "symptom": "Battery warning lamp ON",
+    "clue": "Low voltage reading on multimeter",
+    "inspection": "Inspect belt tension, test alternator",
+    "action": "Tighten belt or replace alternator"
+  },
+  {
+    "id": "FR-08",
+    "system": "Electrical",
+    "part": "Fuses",
+    "issue": "Power Loss",
+    "symptom": "Dead circuit or device",
+    "clue": "One system unresponsive",
+    "inspection": "Use test lamp or multimeter",
+    "action": "Replace blown fuse and investigate root cause"
+  },
+  {
+    "id": "FR-09",
+    "system": "Engine",
+    "part": "Cold Start",
+    "issue": "Performance Issue",
+    "symptom": "Hard to start in cold conditions",
+    "clue": "Slow cranking or no combustion",
+    "inspection": "Battery voltage, glow plug, fuel quality",
+    "action": "Use warm-up, check glow plugs, replace cold fuel"
+  },
+  {
+    "id": "FR-10",
+    "system": "Engine",
+    "part": "Oil Pressure",
+    "issue": "Warning Alarm",
+    "symptom": "Oil pressure lamp ON",
+    "clue": "Low oil level or pump failure",
+    "inspection": "Check oil dipstick, oil filter, pump noise",
+    "action": "Top up oil, replace pump if needed"
+  },
+  {
+    "id": "FR-11",
+    "system": "Engine",
+    "part": "Overheat",
+    "issue": "Thermal Fault",
+    "symptom": "Coolant temp light ON",
+    "clue": "Steam, high gauge reading",
+    "inspection": "Coolant reservoir, fan operation",
+    "action": "Refill coolant, inspect fan and radiator"
+  },
+  {
+    "id": "FR-12",
+    "system": "Final Drive",
+    "part": "Gearbox",
+    "issue": "Abnormal Noise",
+    "symptom": "Grinding while moving",
+    "clue": "Oil leak or damaged gears",
+    "inspection": "Inspect drain plug, gear teeth",
+    "action": "Top up gear oil, replace worn parts"
+  },
+  {
+    "id": "FR-13",
+    "system": "Final Drive",
+    "part": "Travel Motor",
+    "issue": "Leak",
+    "symptom": "Oil dripping from drive area",
+    "clue": "Seal wear or overpressure",
+    "inspection": "Inspect seal and hose routing",
+    "action": "Replace seal or reconfigure line"
+  },
+  {
+    "id": "FR-14",
+    "system": "Fuel",
+    "part": "Air Lock",
+    "issue": "Start Failure",
+    "symptom": "Cranking with no ignition",
+    "clue": "After fuel refill or empty tank",
+    "inspection": "Manual priming pump check",
+    "action": "Bleed system, ensure tight lines"
+  },
+  {
+    "id": "FR-15",
+    "system": "Fuel",
+    "part": "Fuel Filter",
+    "issue": "Restriction",
+    "symptom": "Engine misfires or power loss",
+    "clue": "Dirty filter housing",
+    "inspection": "Check sediment bowl, drain water",
+    "action": "Replace filter and refill fuel"
+  },
+  {
+    "id": "FR-16",
+    "system": "HVAC",
+    "part": "Airflow",
+    "issue": "Fogging",
+    "symptom": "Moisture on windshield",
+    "clue": "Cab filter dirty or air not circulating",
+    "inspection": "Inspect cabin filter and mode selector",
+    "action": "Switch to fresh air, clean/replace filter"
+  },
+  {
+    "id": "FR-17",
+    "system": "HVAC",
+    "part": "Cooling",
+    "issue": "Low Cooling",
+    "symptom": "Cab not cooling even with A/C ON",
+    "clue": "Compressor not engaging or weak airflow",
+    "inspection": "Check belt, refrigerant, control panel",
+    "action": "Refill gas or replace A/C component"
+  },
+  {
+    "id": "FR-18",
+    "system": "Hydraulic",
+    "part": "Accumulator",
+    "issue": "No Damping",
+    "symptom": "No shock absorption or drop in pressure",
+    "clue": "Bouncing or sluggishness",
+    "inspection": "Check precharge and fluid level",
+    "action": "Recharge nitrogen or replace accumulator"
+  },
+  {
+    "id": "FR-19",
+    "system": "Hydraulic",
+    "part": "Actuator",
+    "issue": "No Response",
+    "symptom": "Boom/stick/bucket not moving",
+    "clue": "Joystick moves but no action",
+    "inspection": "Hydraulic lock lever, system pressure",
+    "action": "Disengage lock, bleed system, inspect pump"
+  },
+  {
+    "id": "FR-20",
+    "system": "Monitor",
+    "part": "Failure Info Screen",
+    "issue": "Diagnostic Tool",
+    "symptom": "Multiple faults listed",
+    "clue": "SPN-FMI data visible",
+    "inspection": "Navigate monitor screens",
+    "action": "Log codes, match symptoms, inspect subsystems"
+  },
+  {
+    "id": "FR-21",
+    "system": "Monitor",
+    "part": "Warning Lights",
+    "issue": "Error Indicators",
+    "symptom": "SPN/FMI codes flashing",
+    "clue": "Monitor beeping or icon blinking",
+    "inspection": "Refer to diagnostic section",
+    "action": "Use service tool or reference table for fault"
+  }
+]
