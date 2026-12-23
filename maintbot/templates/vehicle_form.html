@@ -31,6 +31,13 @@
   </form>
 </section>
 
+{% if not vehicle %}
+<section class="panel">
+  <h2>Or start with samples</h2>
+  <p class="hint">Adds a motorcycle, a car, a truck, a grader and a forklift with real US Army manuals, downloaded from archive.org (about 35 MB). Vehicles already in the list are skipped.</p>
+  <form method="post" action="{{ url_for('vehicles.add_samples') }}">{{ ui.csrf() }}<button class="quiet">Add sample vehicles</button></form>
+</section>
+{% endif %}
 {% if vehicle %}
 <section class="panel" id="manuals" data-manuals="{{ url_for('vehicles.manual_status', vehicle_id=vehicle.id) }}">
   <h2>Manuals</h2>
@@ -53,16 +60,16 @@
     {% endfor %}
   </ul>
   {% else %}
-  <p class="hint">No manuals yet. Upload the service or operator manual so answers can quote it page by page.</p>
+  <p class="hint">No manuals yet. Upload the owner, service and parts manuals so answers can quote them page by page.</p>
   {% endif %}
   <form method="post" enctype="multipart/form-data" action="{{ url_for('vehicles.add_manual', vehicle_id=vehicle.id) }}#manuals" data-busy="Uploading">
     {{ ui.csrf() }}
     {{ ui.error(manual_error) }}
     <div class="grid">
-      <label class="input"><span>Manual</span><input type="file" name="file" accept=".pdf,.md,.txt" required><small>PDF, Markdown or text, up to {{ max_mb }} MB</small></label>
-      {{ ui.field("Title", "title", required=false, maxlength=150, hint="Shown with each answer that uses it") }}
+      <label class="input"><span>Manuals</span><input type="file" name="file" accept=".pdf,.md,.txt" multiple required><small>One or more PDF, Markdown or text files, {{ max_mb }} MB together</small></label>
+      {{ ui.field("Title", "title", required=false, maxlength=150, hint="For a single file. Otherwise the file name is used") }}
     </div>
-    <button class="primary">Upload manual</button>
+    <button class="primary">Upload</button>
   </form>
 </section>
 

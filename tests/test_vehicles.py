@@ -1,6 +1,10 @@
+import hashlib
 import io
+import json
 import re
+from contextlib import contextmanager
 
+import httpx
 import pytest
 from PIL import Image
 
@@ -153,3 +157,61 @@ def test_large_uploads_are_limited(app_for):
     assert upload(browser, 1, b"x" * 400_000, name="ok.txt").status_code == 302
     response = upload(browser, 1, b"x" * 1_100_000)
     assert response.status_code == 413 and "limit is 1 MB" in response.text
+
+
+def test_several_manuals_at_once(app, engineer, loader):
+    files = [(io.BytesIO(make_pdf(f"Part {n} of the loader")), f"part_{n}.pdf") for n in range(3)]
+    page = engineer.post(f"/vehicles/{loader}/manuals", file=files, title="Ignored", follow_redirects=True).text
+    assert "3 manuals uploaded" in page and "part 2" in page and "Ignored" not in page
+    mixed = [(io.BytesIO(b"x"), "good.txt"), (io.BytesIO(b"x"), "bad.exe")]
+    response = engineer.post(f"/vehicles/{loader}/manuals", file=mixed)
+    assert response.status_code == 400 and "bad.exe cannot be used" in response.text
+    assert app.extensions["db"].one("SELECT count(*) FROM manuals")[0] == 3  # all or nothing
+
+
+@pytest.fixture
+def add_sample(app, tmp_path, monkeypatch):
+    """Add one sample vehicle whose manual is served by a stand-in for the internet."""
+
+    def add(served: bytes, expected: bytes, status=200):
+        @contextmanager
+        def stream(method, url, **_):
+            transport = httpx.MockTransport(lambda _: httpx.Response(status, content=served))
+            with httpx.Client(transport=transport) as client, client.stream(method, url) as response:
+                yield response
+
+        monkeypatch.setattr("maintbot.library.httpx.stream", stream)
+        manual = {"title": "Guide", "url": "https://x/m.pdf", "sha256": hashlib.sha256(expected).hexdigest()}
+        vehicle = {"make": "Hero", "model": "Splendor", "type": "Motorcycle", "notes": "", "image": "a.png"}
+        (tmp_path / "a.png").write_bytes(picture().read())
+        (tmp_path / "samples.json").write_text(json.dumps([{**vehicle, "manuals": [manual]}]))
+        library = app.extensions["library"]
+        added = library.add_samples(tmp_path)
+        library.wait()
+        return added
+
+    return add
+
+
+def test_sample_manual_is_downloaded_and_searchable(app, engineer, add_sample):
+    pdf = make_pdf("Adjust the valve clearance with the engine cold")
+    assert add_sample(pdf, pdf) == 1
+    assert add_sample(pdf, pdf) == 0  # already there
+    assert engineer.ask("valve clearance", vehicle=2)[0][1]["sources"][0]["title"] == "Guide, page 1"
+
+
+@pytest.mark.parametrize(("status", "message"), [(200, "not the expected one"), (503, "download failed")])
+def test_bad_downloads_are_not_used(app, add_sample, status, message):
+    add_sample(make_pdf("Something else"), b"the real file", status)
+    manual = app.extensions["db"].one("SELECT status, note FROM manuals")
+    assert manual["status"] == "failed" and message in manual["note"]
+    assert not list(app.extensions["library"].files.iterdir())
+
+
+def test_bundled_samples_are_complete(app):
+    seed_dir = app.extensions["settings"].seed_dir
+    for sample in json.loads((seed_dir / "samples.json").read_text()):
+        with Image.open(seed_dir / sample["image"]) as image:
+            assert image.mode == "RGBA"
+        for manual in sample["manuals"]:
+            assert manual["url"].startswith("https://") and len(manual["sha256"]) == 64

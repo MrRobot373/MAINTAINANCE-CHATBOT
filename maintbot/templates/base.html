@@ -18,6 +18,8 @@
     <a class="brand" href="{{ url_for('vehicles.index') }}">GMS Maintenance</a>
     <a href="{{ url_for('vehicles.index') }}" {% if request.endpoint == 'vehicles.index' %}aria-current="page"{% endif %}>Vehicles</a>
     {% if can('admin') %}<a href="{{ url_for('accounts.users') }}" {% if request.endpoint == 'accounts.users' %}aria-current="page"{% endif %}>Accounts</a>{% endif %}
+    {% if can('admin') %}<a href="{{ url_for('admin.keys') }}" {% if request.endpoint == 'admin.keys' %}aria-current="page"{% endif %}>API keys</a>
+    <a href="{{ url_for('admin.context') }}" {% if request.blueprint == 'admin' and request.endpoint != 'admin.keys' %}aria-current="page"{% endif %}>Context</a>{% endif %}
     <a class="me" href="{{ url_for('accounts.profile') }}" {% if request.endpoint == 'accounts.profile' %}aria-current="page"{% endif %}><span>{{ g.user.name }}</span> <small>{{ g.user.role|capitalize }}</small></a>
   </nav>
   {% endif %}

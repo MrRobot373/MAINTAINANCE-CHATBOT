@@ -6,7 +6,7 @@ import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
 
-BATCH = 32
+BATCH = 8  # larger batches are no faster on a CPU and need several times the memory
 
 
 class Embedder:
@@ -16,6 +16,8 @@ class Embedder:
         self._tokenizer.enable_padding()
         options = ort.SessionOptions()
         options.intra_op_num_threads = 1
+        options.enable_cpu_mem_arena = False  # hand memory back after each batch
+        options.enable_mem_pattern = False
         self._session = ort.InferenceSession(str(model_dir / "model.onnx"), options, providers=["CPUExecutionProvider"])
 
     def encode(self, texts: list[str]) -> np.ndarray:

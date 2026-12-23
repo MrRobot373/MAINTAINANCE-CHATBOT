@@ -24,24 +24,26 @@ def test_everything_needs_an_account(app):
     assert visitor.get("/healthz").status_code == 200
 
 
+ADMIN_ONLY = ["/users", "/admin/keys", "/admin/context"]
 ENGINEER_ONLY = ["/vehicles/new", "/vehicles/1/edit", "/api/vehicles/1/manuals"]
 
 
 @pytest.mark.parametrize(
     ("role", "allowed"),
-    [("worker", []), ("technician", []), ("engineer", ENGINEER_ONLY), ("admin", [*ENGINEER_ONLY, "/users"])],
+    [("worker", []), ("technician", []), ("engineer", ENGINEER_ONLY), ("admin", [*ENGINEER_ONLY, *ADMIN_ONLY])],
 )
-def test_pages_by_role(app, role, allowed):
+def test_pages_by_role(app, role, allowed, no_network):
     browser = Browser(app, role)
     for path in ["/", "/vehicles/1", "/profile"]:
         assert browser.get(path).status_code == 200
-    for path in [*ENGINEER_ONLY, "/users"]:
+    for path in [*ENGINEER_ONLY, *ADMIN_ONLY]:
         assert browser.get(path).status_code == (200 if path in allowed else 403), path
 
 
 def test_changes_by_role(app):
     engineer_posts = [
         "/vehicles",
+        "/vehicles/samples",
         "/vehicles/1/edit",
         "/vehicles/1/delete",
         "/vehicles/1/manuals",
@@ -49,7 +51,18 @@ def test_changes_by_role(app):
         "/vehicles/1/faults/1/delete",
         "/manuals/1/delete",
     ]
-    admin_posts = ["/users", "/users/1/access", "/users/1/password"]
+    admin_posts = [
+        "/users",
+        "/users/1/access",
+        "/users/1/password",
+        "/admin/keys",
+        "/admin/keys/1/use",
+        "/admin/keys/1/delete",
+        "/admin/model",
+        "/admin/test",
+        "/admin/context",
+        "/admin/context/preview",
+    ]
     technician, engineer = Browser(app, "technician"), Browser(app, "engineer")
     for path in engineer_posts + admin_posts:
         assert technician.post(path).status_code == 403, path
@@ -143,6 +156,6 @@ def test_profile_cannot_change_role(app):
 
 
 def test_first_start_without_an_admin(tmp_path):
-    app = create_app(Config(data_dir=tmp_path), llm=None)
+    app = create_app(Config(data_dir=tmp_path))
     assert "ADMIN_USERNAME" in Browser(app).get("/login").text
     assert (tmp_path / "secret_key").stat().st_mode & 0o077 == 0

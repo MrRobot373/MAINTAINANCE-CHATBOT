@@ -1,5 +1,6 @@
 """Vehicles with their images, manuals and fault records, and the search index over them."""
 
+import hashlib
 import json
 import logging
 import secrets
@@ -8,6 +9,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import httpx
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -31,6 +33,7 @@ MAX_IMAGE_SIDE = 1200
 MAX_IMAGE_PIXELS = 50_000_000
 MAX_ATTEMPTS = 2  # so a manual that crashes the server cannot do it on every restart
 BATCH = 32
+MAX_DOWNLOAD = 100 * 1024 * 1024
 
 
 class Library:
@@ -78,15 +81,38 @@ class Library:
     def seed(self, directory: Path):
         """Add the bundled vehicle to a new database."""
         vehicle = json.loads((directory / "vehicle.json").read_text(encoding="utf-8"))
+        vehicle_id = self._add_bundled(directory, vehicle)
+        self.add_faults(vehicle_id, load_faults(directory / "faults.json"))
+
+    def add_samples(self, directory: Path) -> int:
+        """Add the sample vehicles that are not there yet. Their manuals download in the background."""
+        added = 0
+        for vehicle in json.loads((directory / "samples.json").read_text(encoding="utf-8")):
+            if self.db.one("SELECT 1 FROM vehicles WHERE make = ? AND model = ?", vehicle["make"], vehicle["model"]):
+                continue
+            vehicle_id = self._add_bundled(directory, vehicle)
+            for manual in vehicle["manuals"]:
+                manual_id = self.db.run(
+                    "INSERT INTO manuals (vehicle_id, title, file, url, sha256) VALUES (?, ?, ?, ?, ?)",
+                    vehicle_id,
+                    manual["title"],
+                    f"{secrets.token_hex(12)}.pdf",
+                    manual["url"],
+                    manual["sha256"],
+                )
+                self._jobs.submit(self._index, manual_id)
+            added += 1
+        return added
+
+    def _add_bundled(self, directory: Path, vehicle: dict) -> int:
         with (directory / vehicle["image"]).open("rb") as file:
             image = self.save_image(file)
-        vehicle_id = self.db.run(
+        return self.db.run(
             "INSERT INTO vehicles (make, model, type, notes, image, hotspots) VALUES (?, ?, ?, ?, ?, ?)",
             *(vehicle[k] for k in ("make", "model", "type", "notes")),
             image,
-            json.dumps(vehicle["hotspots"]),
+            json.dumps(vehicle.get("hotspots", [])),
         )
-        self.add_faults(vehicle_id, load_faults(directory / "faults.json"))
 
     def save_image(self, stream) -> str:
         """Re-encode an uploaded picture, which also strips location data. Returns its file name."""
@@ -136,11 +162,17 @@ class Library:
 
     # Manuals
 
-    def add_manual(self, vehicle_id: int, title: str, upload) -> int:
-        """Store an uploaded manual and index it in the background."""
+    @staticmethod
+    def check_manual(upload) -> str:
+        """Return the file's type, or explain why it cannot be used."""
         suffix = Path(upload.filename or "").suffix.lower()
         if suffix not in MANUAL_TYPES:
-            raise ValueError("Choose a PDF, Markdown or text file.")
+            raise ValueError(f"{upload.filename} cannot be used. Choose PDF, Markdown or text files.")
+        return suffix
+
+    def add_manual(self, vehicle_id: int, title: str, upload) -> int:
+        """Store an uploaded manual and index it in the background."""
+        suffix = self.check_manual(upload)
         name = f"{secrets.token_hex(12)}{suffix}"
         with (self.files / name).open("wb") as target:
             shutil.copyfileobj(upload.stream, target)
@@ -166,6 +198,30 @@ class Library:
         """Block until the manuals queued so far are indexed."""
         self._jobs.submit(lambda: None).result()
 
+    def _download(self, url: str, sha256: str, path: Path):
+        partial = path.with_suffix(".part")
+        digest, size = hashlib.sha256(), 0
+        try:
+            with (
+                httpx.stream("GET", url, follow_redirects=True, timeout=60) as response,
+                partial.open("wb") as file,
+            ):
+                response.raise_for_status()
+                for block in response.iter_bytes():
+                    size += len(block)
+                    if size > MAX_DOWNLOAD:
+                        raise ValueError("The download is larger than expected.")
+                    digest.update(block)
+                    file.write(block)
+            if digest.hexdigest() != sha256:
+                raise ValueError("The downloaded file is not the expected one, so it was not used.")
+            partial.replace(path)
+        except httpx.HTTPError as error:
+            log.warning("Download failed: %s", error)
+            raise ValueError("The download failed. Delete this manual, then upload the file yourself.") from error
+        finally:
+            partial.unlink(missing_ok=True)
+
     def _index(self, manual_id: int):
         manual = self.db.one("SELECT * FROM manuals WHERE id = ?", manual_id)
         if manual is None:
@@ -176,7 +232,10 @@ class Library:
             with self.db.connect() as db:
                 db.execute("UPDATE manuals SET attempts = attempts + 1 WHERE id = ?", (manual_id,))
                 db.execute("DELETE FROM chunks WHERE manual_id = ?", (manual_id,))
-            pages = read_pages(self.files / manual["file"])
+            path = self.files / manual["file"]
+            if manual["url"] and not path.exists():
+                self._download(manual["url"], manual["sha256"], path)
+            pages = read_pages(path)
             blank = sum(not text.strip() for _, text in pages)
             chunks = [(page, chunk) for page, text in pages for chunk in chunk_text(text)]
             if not chunks:

@@ -13,18 +13,16 @@ from .config import Config
 from .db import Database
 from .embedder import Embedder
 from .library import Library
-from .llm import create_client
+from .llm import ModelClient
 from .ratelimit import RateLimiter
-from .views import accounts, assistant, vehicles
+from .settings import AISettings, SettingsStore
+from .views import accounts, admin, assistant, vehicles
 
 log = logging.getLogger(__name__)
 
-# Inline styles are needed for Google's search-suggestion markup, which is shown in a
-# sandboxed frame that cannot run scripts.
 CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-    "font-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; "
-    "frame-ancestors 'none'"
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+    "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 PUBLIC = {"accounts.login", "health", "static"}
 # Pages still open to someone who has to replace a temporary password.
@@ -33,11 +31,11 @@ UPLOADS = {"vehicles.create", "vehicles.update", "vehicles.add_manual"}
 SMALL_BODY = 256 * 1024
 
 
-def create_app(config: Config | None = None, llm="auto") -> Flask:
+def create_app(config: Config | None = None, connect=None) -> Flask:
+    """Build the app. `connect` can replace how AI settings become a model client, for tests."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     config = config or Config.from_env()
-    client = create_client(config) if llm == "auto" else llm
     config.data_dir.mkdir(parents=True, exist_ok=True)
     db = Database(config.data_dir / "maintbot.db")
     library = Library(db, Embedder(config.model_dir), config.data_dir)
@@ -52,13 +50,20 @@ def create_app(config: Config | None = None, llm="auto") -> Flask:
             log.info("Created the first admin account")
         else:
             log.warning("No accounts yet: set ADMIN_USERNAME and ADMIN_PASSWORD, then restart")
-    if client is None:
-        log.warning("No language model configured: answers come straight from manuals and records")
-    log.info("Ready: model=%s", client.name if client else "none")
+    secret_key = auth.load_secret_key(config.secret_key, config.data_dir)
+    ai_settings = SettingsStore(db, config, secret_key)
+
+    def connect_to_model(settings: AISettings) -> ModelClient | None:
+        key = ai_settings.active_key()
+        return ModelClient(config.base_url, key, settings.model, settings.think) if key else None
+
+    if not ai_settings.active_key():
+        log.warning("No API key: answers come straight from manuals and records until an admin adds one")
+    log.info("Ready")
 
     app = Flask(__name__)
     app.config.update(
-        SECRET_KEY=auth.load_secret_key(config.secret_key, config.data_dir),
+        SECRET_KEY=secret_key,
         MAX_CONTENT_LENGTH=SMALL_BODY,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
@@ -71,13 +76,14 @@ def create_app(config: Config | None = None, llm="auto") -> Flask:
         settings=config,
         db=db,
         library=library,
-        chat=ChatService(client, config.top_k, config.web_search),
+        ai_settings=ai_settings,
+        chat=ChatService(ai_settings, connect or connect_to_model),
         chat_limiter=RateLimiter(config.rate_limit_per_minute, config.rate_limit_per_day),
         login_limiter=RateLimiter(per_minute=5),
         address_limiter=RateLimiter(per_minute=30),
     )
     app.jinja_env.globals.update(csrf_token=auth.csrf_token, can=auth.can, ROLES=auth.ROLES)
-    for blueprint in (accounts.blueprint, vehicles.blueprint, assistant.blueprint):
+    for blueprint in (accounts.blueprint, vehicles.blueprint, assistant.blueprint, admin.blueprint):
         app.register_blueprint(blueprint)
 
     def wants_json() -> bool:
@@ -110,7 +116,7 @@ def create_app(config: Config | None = None, llm="auto") -> Flask:
     @app.get("/healthz")
     def health():
         db.one("SELECT 1")
-        return jsonify(status="ok", model=client.name if client else None)
+        return jsonify(status="ok")
 
     @app.errorhandler(HTTPException)
     def http_error(error):

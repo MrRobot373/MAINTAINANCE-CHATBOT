@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block title %}Context{% endblock %}
+{% macro choose(label, name, options, selected, hint='') %}
+<label class="input"><span>{{ label }}</span>
+  <select name="{{ name }}">{% for value, text in options %}<option value="{{ value }}" {% if value|string == selected|string %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+  {% if hint %}<small>{{ hint }}</small>{% endif %}
+</label>
+{% endmacro %}
+{% block content %}
+<header class="heading"><h1>Context</h1></header>
+<p class="hint">What the AI is given with each question, besides the vehicle's notes. More context can improve answers, but makes them slower and uses more of your NVIDIA allowance.</p>
+
+<section class="panel">
+  <h2>What to send</h2>
+  <form method="post" action="{{ url_for('admin.save_context') }}">
+    {{ ui.csrf() }}
+    <label class="input">
+      <span>Workshop rules <small>optional</small></span>
+      <textarea name="instructions" rows="5" maxlength="{{ max_instructions }}" placeholder="Always give torque in Nm. Brake work must be signed off by the shift engineer.">{{ ai.instructions }}</textarea>
+    </label>
+    <div class="grid">
+      {{ choose("Sources per answer", "sources", sources, ai.sources, "Manual extracts and fault records sent with a question") }}
+      {{ choose("How closely sources must match", "strictness", [("loose", "Loosely: finds more"), ("normal", "Normally"), ("strict", "Closely: less off-topic")], ai.strictness) }}
+      {{ choose("Earlier messages to remember", "history", history, ai.history, "Questions and answers from the same chat") }}
+    </div>
+    <button class="primary">Save context</button>
+  </form>
+</section>
+
+<section class="panel" id="preview">
+  <h2>Preview</h2>
+  <p class="hint">See exactly what would be sent for a question, using the saved settings.</p>
+  <form method="post" action="{{ url_for('admin.preview') }}#preview">
+    {{ ui.csrf() }}
+    <div class="grid">
+      {{ choose("Vehicle", "vehicle", vehicles, tried.vehicle) }}
+      {{ choose("Asked by", "role", roles, tried.role or "technician") }}
+    </div>
+    <div class="grid">{{ ui.field("Question", "question", tried.question or "", maxlength=2000) }}</div>
+    <button class="primary">Show context</button>
+  </form>
+  {% if prompt %}
+  <h3>{{ hits|length or "No" }} source{{ '' if hits|length == 1 else 's' }} found, about {{ tokens }} tokens in total</h3>
+  <ol class="found">
+    {% for h in hits %}<li><b>{{ h.document.title }}</b> <small>{{ (h.similarity * 100)|round|int }}% match</small><p>{{ h.document.text|truncate(260) }}</p></li>{% endfor %}
+  </ol>
+  <details><summary>Full text sent to the AI</summary><pre class="prompt" tabindex="0">{{ prompt }}</pre></details>
+  {% endif %}
+</section>
+{% endblock %}

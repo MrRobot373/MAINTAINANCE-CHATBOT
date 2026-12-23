@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA = """
+VERSION_1 = """
 CREATE TABLE users (
     id INTEGER PRIMARY KEY,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -67,6 +67,25 @@ CREATE INDEX faults_vehicle ON faults (vehicle_id);
 CREATE INDEX manuals_vehicle ON manuals (vehicle_id);
 """
 
+VERSION_2 = """
+CREATE TABLE api_keys (
+    id INTEGER PRIMARY KEY,
+    label TEXT NOT NULL,
+    secret BLOB NOT NULL,
+    hint TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX one_active_key ON api_keys (active) WHERE active;
+CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE usage (day TEXT PRIMARY KEY, questions INTEGER NOT NULL, failed INTEGER NOT NULL);
+-- Where to download the file from, for manuals that were not uploaded.
+ALTER TABLE manuals ADD COLUMN url TEXT NOT NULL DEFAULT '';
+ALTER TABLE manuals ADD COLUMN sha256 TEXT NOT NULL DEFAULT '';
+"""
+# Applied in order. Never edit a released entry: add a new one.
+MIGRATIONS = (VERSION_1, VERSION_2)
+
 
 class Database:
     def __init__(self, path: Path):
@@ -74,9 +93,10 @@ class Database:
         self._path = path
         with self.connect() as db:
             db.execute("PRAGMA journal_mode = WAL")
-            self.is_new = db.execute("PRAGMA user_version").fetchone()[0] == 0
-            if self.is_new:
-                db.executescript(f"BEGIN; {SCHEMA} PRAGMA user_version = 1; COMMIT;")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            self.is_new = version == 0
+            for number, script in enumerate(MIGRATIONS[version:], version + 1):
+                db.executescript(f"BEGIN; {script} PRAGMA user_version = {number}; COMMIT;")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:

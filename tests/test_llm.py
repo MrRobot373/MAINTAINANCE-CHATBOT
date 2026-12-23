@@ -4,10 +4,14 @@ import httpx
 import pytest
 
 from maintbot import llm
-from maintbot.config import Config
-from maintbot.llm import GeminiClient, LLMError, OpenAICompatibleClient, WebResults, create_client
+from maintbot.llm import LLMError, ModelClient, list_models
 
 MESSAGES = [{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}]
+OK = (
+    'data: {"choices":[{"delta":{"role":"assistant","content":null}}]}\n\n'
+    'data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}\n\n'
+    'data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: {"choices":[]}\n\ndata: [DONE]\n\n'
+)
 
 
 @pytest.fixture(autouse=True)
@@ -15,7 +19,7 @@ def no_waiting(monkeypatch):
     monkeypatch.setattr(llm.time, "sleep", lambda _: None)
 
 
-def transport(*responses, seen=None):
+def client(*responses, seen=None, **options):
     queue = list(responses)
 
     def handle(request):
@@ -24,83 +28,69 @@ def transport(*responses, seen=None):
         item = queue.pop(0)
         if isinstance(item, Exception):
             raise item
-        status, events = item
-        body = events if isinstance(events, str) else "".join(f"data: {json.dumps(e)}\n\n" for e in events)
-        return httpx.Response(status, text=body)
+        return httpx.Response(item[0], text=item[1])
 
-    return httpx.Client(transport=httpx.MockTransport(handle))
-
-
-def gemini(*parts, **candidate):
-    return {"candidates": [{"content": {"parts": list(parts)}, **candidate}]}
+    http = httpx.Client(transport=httpx.MockTransport(handle))
+    return ModelClient("https://host/v1", "secret", "m", http=http, **options)
 
 
-def test_gemini_request_and_stream():
+def test_request_and_stream():
     seen = []
-    grounding = {
-        "groundingChunks": [
-            {"web": {"uri": "https://example.com", "title": "Example"}},
-            {"web": {"uri": "javascript:alert(1)", "title": "bad"}},
-        ],
-        "searchEntryPoint": {"renderedContent": "<div>chips</div>"},
-    }
-    events = [
-        gemini({"text": "thinking", "thought": True}, {"text": "Hel"}),
-        gemini({"text": "lo"}, groundingMetadata=grounding),
-    ]
-    client = GeminiClient("secret", "gemini-x", transport((200, events), seen=seen))
-    assert list(client.stream("sys", MESSAGES, web=True)) == [
-        "Hel",
-        "lo",
-        WebResults([{"url": "https://example.com", "title": "Example"}], "<div>chips</div>"),
-    ]
-    request, body = seen[0], json.loads(seen[0].content)
-    assert "secret" not in str(request.url) and request.headers["x-goog-api-key"] == "secret"
-    assert request.url.path.endswith("/gemini-x:streamGenerateContent")
-    assert [c["role"] for c in body["contents"]] == ["user", "model"]
-    assert body["tools"] == [{"google_search": {}}]
+    assert list(client((200, OK), seen=seen).stream("sys", MESSAGES)) == ["Hi"]
+    body = json.loads(seen[0].content)
+    assert str(seen[0].url) == "https://host/v1/chat/completions"
+    assert seen[0].headers["Authorization"] == "Bearer secret"
+    assert [m["role"] for m in body["messages"]] == ["system", "user", "assistant"]
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
 
 
-def test_openai_compatible_stream():
-    text = (
-        'data: {"choices":[{"delta":{"role":"assistant","content":null}}]}\n\n'
-        'data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: {"choices":[]}\n\ndata: [DONE]\n\n'
-    )
-    client = OpenAICompatibleClient("https://host/v1", "k", "m", transport((200, text)))
-    assert list(client.stream("sys", MESSAGES)) == ["Hi"]
+def test_thinking_can_be_left_on():
+    seen = []
+    list(client((200, OK), seen=seen, think=True).stream("s", MESSAGES))
+    assert "chat_template_kwargs" not in json.loads(seen[0].content)
+
+
+def test_models_without_the_thinking_option_still_work():
+    seen = []
+    assert list(client((400, "unknown field"), (200, OK), seen=seen).stream("s", MESSAGES)) == ["Hi"]
+    assert "chat_template_kwargs" not in json.loads(seen[1].content)
 
 
 @pytest.mark.parametrize("failure", [(503, "busy"), httpx.ConnectError("down")])
 def test_retries_once_then_succeeds(failure):
-    client = GeminiClient("k", "m", transport(failure, (200, [gemini({"text": "ok"})])))
-    assert list(client.stream("s", MESSAGES)) == ["ok"]
+    assert list(client(failure, (200, OK)).stream("s", MESSAGES)) == ["Hi"]
 
 
 @pytest.mark.parametrize(
-    "failures",
+    ("failures", "advice"),
     [
-        [(400, "bad key")],
-        [(429, "quota")],
-        [(503, "x"), (503, "x")],
-        [httpx.ConnectError("a")] * 2,
-        [(200, "data: {oops\n\n")],
+        ([(401, "x")], "rejected the API key"),
+        ([(404, "x")], "model m is not available"),
+        ([(429, "x")], "limit was reached"),
+        ([(400, "x"), (400, "x")], "HTTP 400"),
+        ([(503, "x"), (503, "x")], "HTTP 503"),
+        ([httpx.ConnectError("a")] * 2, "could not be reached"),
+        ([httpx.ReadTimeout("a")], "too slow"),
+        ([(200, "data: {oops\n\n")], "broken answer"),
     ],
 )
-def test_failures_become_llm_errors(failures):
-    with pytest.raises(LLMError):
-        list(GeminiClient("k", "m", transport(*failures)).stream("s", MESSAGES))
-
-
-def test_provider_choice():
-    assert create_client(Config()) is None
-    assert isinstance(create_client(Config(gemini_api_key="k", llm_base_url="https://x")), GeminiClient)
-    assert isinstance(create_client(Config(llm_base_url="https://x", llm_model="m")), OpenAICompatibleClient)
-    with pytest.raises(ValueError, match="LLM_MODEL"):
-        create_client(Config(llm_base_url="https://x"))
+def test_failures_come_with_advice(failures, advice):
+    with pytest.raises(LLMError) as caught:
+        list(client(*failures).stream("s", MESSAGES))
+    assert advice in caught.value.advice
 
 
 def test_gives_up_on_a_model_that_only_thinks(monkeypatch):
     monkeypatch.setattr(llm, "FIRST_TEXT_SECONDS", -1)
-    thinking = gemini({"text": "hmm", "thought": True})
+    thinking = 'data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}\n\n'
     with pytest.raises(LLMError, match="No text"):
-        list(GeminiClient("k", "m", transport((200, [thinking, thinking]))).stream("s", MESSAGES))
+        list(client((200, thinking * 2)).stream("s", MESSAGES))
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [(200, '{"data":[{"id":"b"},{"id":"a"}]}', ["a", "b"]), (500, "", []), (200, "[]", []), (200, "junk", [])],
+)
+def test_list_models(status, body, expected):
+    http = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(status, text=body)))
+    assert list_models("https://host/v1", "k", http) == expected

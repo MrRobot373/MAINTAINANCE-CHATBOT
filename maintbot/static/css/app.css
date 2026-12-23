@@ -109,6 +109,14 @@ summary { cursor: pointer; font-weight: 600; padding: 0.4rem 0; width: fit-conte
 .signin .primary { width: 100%; justify-content: center; }
 .signin .hint { margin: 1rem 0 0; font-size: 0.92rem; }
 
+mark { padding: 0.1rem 0.5rem; border-radius: 3px; background: var(--yellow); color: inherit; font-size: 0.85rem; font-weight: 650; }
+b.bad { color: var(--red); }
+.panel h3 { margin: 1.75rem 0 0.75rem; font-size: 1.05rem; font-weight: 700; }
+.found { padding-left: 1.5rem; }
+.found small { color: var(--ink-soft); }
+.found p { margin: 0.2rem 0 1rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+.prompt { max-height: 28rem; overflow: auto; margin: 0; padding: 1rem; background: var(--steel); font: inherit; font-size: 0.92rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* Vehicle list */
 
 .filter { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.5rem; }
@@ -122,7 +130,9 @@ summary { cursor: pointer; font-weight: 600; padding: 0.4rem 0; width: fit-conte
 .fleet small { display: block; color: var(--ink-soft); font-size: 0.9rem; }
 .shot { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; background: var(--steel); container-type: inline-size; }
 .shot b { position: absolute; top: 5%; font-size: 23cqi; font-weight: 900; font-stretch: 125%; line-height: 1; letter-spacing: -0.03em; color: var(--white); white-space: nowrap; }
-.shot.blank b { position: static; font-size: 15cqi; }
+.shot b.long { font-size: 15cqi; }
+.shot b.longest { font-size: 9cqi; }
+.shot.blank b { position: static; }
 .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .shot.cutout img { inset: 14% 0 3%; height: 83%; object-fit: contain; }
 
@@ -156,7 +166,7 @@ summary { cursor: pointer; font-weight: 600; padding: 0.4rem 0; width: fit-conte
   top: 0;
   translate: -50% -52%;
   margin: 0;
-  font-size: calc(105cqi / var(--letters));
+  font-size: calc(105cqi / var(--letters, 5));
   white-space: nowrap;
   font-weight: 900;
   font-stretch: 125%;
@@ -170,6 +180,14 @@ summary { cursor: pointer; font-weight: 600; padding: 0.4rem 0; width: fit-conte
 .stage.photo .decal { display: none; }
 .stage.photo img { max-height: 45dvh; object-fit: cover; }
 .stage.blank { height: 12cqi; }
+
+.viewer { padding: 1rem 1.5rem 2rem; }
+.viewer header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.viewer h2 { margin: 0; font-size: 1.1rem; font-weight: 700; overflow-wrap: anywhere; outline: 0; }
+.pager { position: sticky; top: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.75rem 0; background: var(--steel); }
+.pager input { width: 4.75rem; min-height: 2.5rem; padding: 0.3rem 0.5rem; border: 1px solid var(--ink-soft); border-radius: 4px; background: var(--white); }
+.pager a { margin-left: auto; }
+.sheet img { display: block; width: 100%; min-height: 20rem; background: var(--white); }
 
 .zone {
   position: absolute;
@@ -232,7 +250,8 @@ summary { cursor: pointer; font-weight: 600; padding: 0.4rem 0; width: fit-conte
   white-space: nowrap;
 }
 
-.quiet:hover { border-color: var(--ink); }
+.quiet:disabled { opacity: 0.45; cursor: default; }
+.quiet:hover:enabled, a.quiet:hover { border-color: var(--ink); }
 .quiet.bad { color: var(--red); }
 .quiet.only-narrow { display: none; }
 
@@ -320,10 +339,6 @@ summary { cursor: pointer; font-weight: 600; padding: 0.4rem 0; width: fit-conte
 .source dl { margin: 0; display: grid; grid-template-columns: 6rem 1fr; gap: 0.15rem 0.75rem; }
 .source dt { color: var(--ink-soft); }
 .source dd { margin: 0; }
-.links { margin: 0.25rem 0 0.75rem; padding-left: 1.2rem; }
-.links a { color: var(--focus); }
-.suggestions { display: block; width: 100%; height: 4.5rem; border: 0; }
-
 .actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
 
 .composer { width: 100%; max-width: 46rem; margin: 0 auto; padding: 0.5rem 1.75rem max(1rem, env(safe-area-inset-bottom)); }
@@ -335,12 +350,11 @@ summary { cursor: pointer; font-weight: 600; padding: 0.4rem 0; width: fit-conte
 .field button:hover { background: #000; }
 .under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.5rem 0.25rem 0; font-size: 0.85rem; color: var(--ink-soft); }
 .under p { margin: 0; }
-.web { display: flex; align-items: center; gap: 0.45rem; min-height: 1.75rem; cursor: pointer; }
-.web input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--ink); }
 
 /* Phones and narrow windows: the machine gets its own screen */
 @media (max-width: 860px) {
-  .top { gap: 1.1rem; padding: 0 1rem; }
+  .top { gap: 1.1rem; padding: 0 1rem; overflow-x: auto; }
+  .top a { white-space: nowrap; }
   .top .me small { display: none; }
   .page { padding: 1.5rem 1rem 3rem; }
   .split { display: block; position: relative; }

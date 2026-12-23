@@ -16,13 +16,12 @@ class FakeLLM:
 
     name = "fake"
 
-    def __init__(self, *script, supports_web=False):
+    def __init__(self, *script):
         self.script = script
-        self.supports_web = supports_web
         self.calls = []
 
-    def stream(self, system, messages, web=False):
-        self.calls.append({"system": system, "messages": messages, "web": web})
+    def stream(self, system, messages):
+        self.calls.append({"system": system, "messages": messages})
         for item in self.script:
             if isinstance(item, Exception):
                 raise item
@@ -92,7 +91,7 @@ class Browser:
 def template_dir(tmp_path_factory):
     """A data folder with one account per role, built once and copied for each test."""
     path = tmp_path_factory.mktemp("template")
-    app = create_app(Config(data_dir=path, admin_username="admin", admin_password=PASSWORD), llm=None)
+    app = create_app(Config(data_dir=path, admin_username="admin", admin_password=PASSWORD), connect=lambda _: None)
     from maintbot import auth
 
     for role in ("worker", "technician", "engineer"):
@@ -109,7 +108,7 @@ def config(template_dir, tmp_path):
 @pytest.fixture
 def app_for(config):
     def make(llm=None, **settings):
-        return create_app(replace(config, **settings), llm=llm)
+        return create_app(replace(config, **settings), connect=lambda _: llm)
 
     return make
 
@@ -117,3 +116,8 @@ def app_for(config):
 @pytest.fixture
 def app(app_for):
     return app_for()
+
+
+@pytest.fixture
+def no_network(monkeypatch):
+    monkeypatch.setattr("maintbot.views.admin.list_models", lambda *_: ["nvidia/one", "nvidia/two"])

@@ -13,9 +13,7 @@ from .knowledge import Document
 RRF_K = 60
 CANDIDATES = 20
 MAX_FAULTS = 3
-# Below this cosine similarity a document is treated as unrelated to the question.
-# Tuned on evals/retrieval.json: see `python -m evals.run`.
-MIN_SIMILARITY = 0.22
+DEFAULT_SIMILARITY = 0.22
 
 STOPWORDS = frozenset(
     """a an and are as at be but by can do does for from has have how i in is it its my not of on or
@@ -64,8 +62,8 @@ class Retriever:
         self._embedder = embedder
         self._bm25 = BM25([d.search_text for d in documents]) if documents else None
 
-    def search(self, queries: list[str], k: int) -> list[Hit]:
-        """Best documents for any of the queries, dropping unrelated ones."""
+    def search(self, queries: list[str], k: int, min_similarity: float = DEFAULT_SIMILARITY) -> list[Hit]:
+        """Best documents for any of the queries, dropping those below the cosine similarity given."""
         if not self.documents:
             return []
         fused = np.zeros(len(self.documents))
@@ -78,7 +76,7 @@ class Retriever:
                 for rank, i in enumerate(np.argsort(-scores, kind="stable")[:CANDIDATES]):
                     if scores[i] > 0:
                         fused[i] += 1 / (RRF_K + rank + 1)
-        order = [i for i in np.argsort(-fused, kind="stable") if fused[i] > 0 and best[i] >= MIN_SIMILARITY]
+        order = [i for i in np.argsort(-fused, kind="stable") if fused[i] > 0 and best[i] >= min_similarity]
         # Short fault records tend to outrank manual pages, so cap them when both match.
         if any(self.documents[i].kind == "manual" for i in order):
             faults = [i for i in order if self.documents[i].kind == "fault"][MAX_FAULTS:]

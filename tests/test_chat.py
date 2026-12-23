@@ -1,6 +1,6 @@
 import pytest
 
-from maintbot.llm import LLMError, WebResults
+from maintbot.llm import LLMError
 from maintbot.ratelimit import RateLimiter
 from tests.conftest import Browser, FakeLLM
 
@@ -11,7 +11,7 @@ def text_of(events):
 
 def test_chat_page(app):
     page = Browser(app, "worker").get("/vehicles/1")
-    assert b"SY35U" in page.data and b'id="web"' not in page.data
+    assert b"SY35U" in page.data
     assert "script-src 'self'" in page.headers["Content-Security-Policy"]
 
 
@@ -59,16 +59,6 @@ def test_falls_back_to_records_when_the_model_fails(app_for, script):
 def test_reports_an_interrupted_answer(app_for):
     events = Browser(app_for(FakeLLM("Start", LLMError("dropped"))), "worker").ask("bucket not moving")
     assert [e for e, _ in events] == ["sources", "token", "error", "done"]
-
-
-def test_web_search_needs_support_setting_and_consent(app_for):
-    llm = FakeLLM("ok", WebResults([{"url": "https://e.com", "title": "E"}], "<b>x</b>"), supports_web=True)
-    browser = Browser(app_for(llm), "worker")
-    assert b'id="web"' in browser.get("/vehicles/1").data
-    assert "web" in dict(browser.ask("bucket not moving", web=True))
-    browser.ask("bucket not moving")
-    Browser(app_for(llm, web_search=False), "worker").ask("bucket not moving", web=True)
-    assert [c["web"] for c in llm.calls] == [True, False, False]
 
 
 def test_translates_other_scripts_before_searching(app_for):

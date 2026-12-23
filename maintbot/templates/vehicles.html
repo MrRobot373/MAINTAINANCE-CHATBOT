@@ -2,7 +2,7 @@
 {% block title %}Vehicles{% endblock %}
 {% block content %}
 <header class="heading">
-  <h1>Which machine are you working on?</h1>
+  <h1>What are you working on?</h1>
   {% if can('engineer') %}<a class="primary" href="{{ url_for('vehicles.new') }}">Add vehicle</a>{% endif %}
 </header>
 {% if types|length > 1 %}
@@ -17,7 +17,7 @@
   <li>
     <a href="{{ url_for('assistant.show', vehicle_id=v.id) }}">
       <span class="shot {{ v.image.split('-')[0] or 'blank' }}">
-        {% if not v.image.startswith('photo') %}<b aria-hidden="true">{{ v.model }}</b>{% endif %}
+        {% if not v.image.startswith('photo') %}<b aria-hidden="true" class="{{ 'longest' if v.model|length > 9 else 'long' if v.model|length > 5 }}">{{ v.model }}</b>{% endif %}
         {% if v.image %}<img src="{{ url_for('vehicles.image', vehicle_id=v.id, v=v.image[-13:-5]) }}" alt="" loading="lazy">{% endif %}
       </span>
       <strong>{{ v.make }} {{ v.model }}</strong>

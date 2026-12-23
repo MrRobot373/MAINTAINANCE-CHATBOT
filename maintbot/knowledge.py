@@ -106,8 +106,8 @@ def read_pages(path: Path) -> list[tuple[int, str]]:
                 page = document[n]
                 text = page.get_textpage().get_text_bounded()
                 page.close()
-            # PDFium marks end-of-line hyphens with U+FFFE: rejoin those words.
-            pages.append((n + 1, re.sub(r"[\ufffe\u00ad]\s*", "", text).replace("\r\n", "\n")))
+            # PDFium marks end-of-line hyphens with one of these: rejoin those words.
+            pages.append((n + 1, re.sub(r"[\x02\ufffe\u00ad]\s*", "", text).replace("\r\n", "\n")))
     finally:
         with _pdfium_lock:
             document.close()

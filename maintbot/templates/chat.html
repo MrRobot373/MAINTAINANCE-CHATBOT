@@ -8,9 +8,23 @@
 {% endblock %}
 {% block page %}
 <div class="split">
-  <section class="machine" id="machine" aria-label="About this machine">
+  <section class="machine" id="machine" aria-label="Vehicle and manuals">
+    <div class="viewer" id="viewer" hidden>
+      <header>
+        <h2 id="viewerTitle" tabindex="-1"></h2>
+        <button type="button" class="quiet" id="viewerClose">Close</button>
+      </header>
+      <form class="pager" id="pager">
+        <button type="button" class="quiet" id="pageBack">Previous</button>
+        <label>Page <input type="number" id="pageNumber" min="1" required></label> <span id="pageCount"></span>
+        <button type="button" class="quiet" id="pageNext">Next</button>
+        <a id="viewerFile" target="_blank" rel="noopener">Open PDF</a>
+      </form>
+      <div class="sheet"><img id="viewerPage" alt=""><p id="viewerProblem" hidden>This page did not load. Try again, or open the PDF.</p></div>
+    </div>
+    <div class="overview" id="overview">
     <div class="stage {{ vehicle.image.split('-')[0] or 'blank' }}">
-      <p class="decal" aria-hidden="true" style="--letters: {{ [vehicle.model|length, 5]|max }}">{{ vehicle.model }}</p>
+      <p class="decal" aria-hidden="true">{{ vehicle.model }}</p>
       {% if vehicle.image %}<img src="{{ url_for('vehicles.image', vehicle_id=vehicle.id, v=vehicle.image[-13:-5]) }}" alt="{{ vehicle.make }} {{ vehicle.model }}">{% endif %}
       <div id="zones"></div>
     </div>
@@ -18,17 +32,18 @@
       {% if vehicle.notes %}<p class="notes">{{ vehicle.notes }}</p>{% endif %}
       {% if manuals %}
       <h2>Manuals</h2>
-      <ul>{% for m in manuals %}<li><a href="{{ url_for('vehicles.open_manual', manual_id=m.id) }}" target="_blank" rel="noopener">{{ m.title }}</a></li>{% endfor %}</ul>
+      <ul>{% for m in manuals %}<li><a href="{{ url_for('vehicles.open_manual', manual_id=m.id) }}" target="_blank" rel="noopener" data-manual="{{ m.id }}">{{ m.title }}</a></li>{% endfor %}</ul>
       {% endif %}
       <div id="faults" aria-live="polite"></div>
       {% if not manuals and not page.faults %}<p>No manuals or fault records yet, so answers here are general guidance only.{% if can('engineer') %} <a href="{{ url_for('vehicles.edit', vehicle_id=vehicle.id) }}#manuals">Upload a manual</a>{% endif %}</p>{% endif %}
+    </div>
     </div>
   </section>
 
   <main class="chat">
     <header class="bar">
       <h1>{{ vehicle.make }} {{ vehicle.model }}</h1>
-      <button type="button" class="quiet only-narrow" id="showMachine" aria-expanded="false" aria-controls="machine">Machine</button>
+      <button type="button" class="quiet only-narrow" id="showMachine" aria-expanded="false" aria-controls="machine">Vehicle</button>
       {% if can('engineer') %}<a class="quiet" href="{{ url_for('vehicles.edit', vehicle_id=vehicle.id) }}">Manage</a>{% endif %}
       <button type="button" class="quiet" id="newChat" hidden>New chat</button>
     </header>
@@ -36,7 +51,7 @@
     <div class="scroll" id="scroll">
       <div class="thread" id="thread">
         <div class="empty" id="empty">
-          <h2>What is the machine doing?</h2>
+          <h2>What is the problem?</h2>
           <p>Describe the symptom, or ask how to do a job. Answers show the manual page or fault record they came from.</p>
           <ul class="examples">{% for example in examples %}<li><button type="button" data-ask="{{ example }}">{{ example }}</button></li>{% endfor %}</ul>
         </div>
@@ -50,7 +65,6 @@
         <button type="submit" id="send">Ask</button>
       </div>
       <div class="under">
-        {% if web %}<label class="web"><input type="checkbox" id="web" checked> Also search the web</label>{% endif %}
         <p>Check figures and safety-critical work against the manual.</p>
       </div>
     </form>

@@ -24,14 +24,11 @@ def _bool(name: str, default: bool) -> bool:
 
 @dataclass(frozen=True)
 class Config:
-    # Language model. Gemini is used when GEMINI_API_KEY is set; otherwise any
-    # OpenAI-compatible endpoint; otherwise answers come straight from the records.
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash"
-    web_search: bool = True
-    llm_base_url: str = ""
-    llm_api_key: str = ""
-    llm_model: str = ""
+    # Language model. Admins can add keys and change the model on the site; these are the starting values.
+    # Without a key, answers come straight from the manuals and records.
+    api_key: str = ""
+    model: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    base_url: str = "https://integrate.api.nvidia.com/v1"
 
     # Storage: the database, uploaded manuals and vehicle images all live here.
     data_dir: Path = ROOT / "data"
@@ -45,10 +42,8 @@ class Config:
     admin_password: str = ""
     cookie_secure: bool = False
 
-    # Retrieval and limits
-    top_k: int = 6
+    # Limits
     max_message_chars: int = 2000
-    max_history_turns: int = 10
     rate_limit_per_minute: int = 12
     rate_limit_per_day: int = 1000  # across all users: caps model spend
     trusted_proxy_hops: int = 0
@@ -59,12 +54,9 @@ class Config:
             return os.environ.get(name, "").strip() or default
 
         return cls(
-            gemini_api_key=text("GEMINI_API_KEY"),
-            gemini_model=text("GEMINI_MODEL", cls.gemini_model),
-            web_search=_bool("WEB_SEARCH", cls.web_search),
-            llm_base_url=text("LLM_BASE_URL").rstrip("/"),
-            llm_api_key=text("LLM_API_KEY"),
-            llm_model=text("LLM_MODEL"),
+            api_key=text("NVIDIA_API_KEY"),
+            model=text("NVIDIA_MODEL", cls.model),
+            base_url=text("LLM_BASE_URL", cls.base_url).rstrip("/"),
             data_dir=Path(text("DATA_DIR") or cls.data_dir),
             max_upload_mb=_int("MAX_UPLOAD_MB", cls.max_upload_mb),
             secret_key=text("SECRET_KEY"),

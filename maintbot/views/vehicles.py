@@ -23,8 +23,18 @@ from ..knowledge import render_page
 blueprint = Blueprint("vehicles", __name__)
 
 TYPES = (
-    "Mini excavator",
+    "Car",
+    "Motorcycle",
+    "Scooter",
+    "Auto rickshaw",
+    "Van",
+    "Pickup",
+    "Bus",
+    "Truck",
+    "Dump truck",
+    "Tractor",
     "Excavator",
+    "Mini excavator",
     "Backhoe loader",
     "Wheel loader",
     "Skid steer loader",
@@ -33,9 +43,6 @@ TYPES = (
     "Road roller",
     "Crane",
     "Forklift",
-    "Dump truck",
-    "Truck",
-    "Tractor",
     "Generator",
 )
 LIMITS = {"make": 60, "model": 60, "type": 60, "notes": 1000}
@@ -119,6 +126,17 @@ def _save(vehicle):
     return redirect(url_for("vehicles.edit", vehicle_id=vehicle_id))
 
 
+@blueprint.post("/vehicles/samples")
+@requires("engineer")
+def add_samples():
+    added = _library().add_samples(current_app.extensions["settings"].seed_dir)
+    if added:
+        flash(f"{added} sample vehicles added. Their manuals are downloading and will be searchable in a few minutes.")
+    else:
+        flash("All the sample vehicles are already in the list.")
+    return redirect(url_for("vehicles.index"))
+
+
 @blueprint.get("/vehicles/new")
 @requires("engineer")
 def new():
@@ -174,14 +192,19 @@ def delete(vehicle_id):
 @requires("engineer")
 def add_manual(vehicle_id):
     vehicle = vehicle_or_404(vehicle_id)
-    upload = request.files.get("file")
+    uploads = [u for u in request.files.getlist("file") if u.filename]
+    title = request.form.get("title", "") if len(uploads) == 1 else ""  # several files keep their own names
     try:
-        if not upload or not upload.filename:
+        if not uploads:
             raise ValueError("Choose a manual to upload.")
-        _library().add_manual(vehicle_id, request.form.get("title", ""), upload)
+        for upload in uploads:
+            _library().check_manual(upload)
+        for upload in uploads:
+            _library().add_manual(vehicle_id, title, upload)
     except ValueError as error:
         return _edit_page(vehicle, manual_error=str(error)), 400
-    flash("Manual uploaded. It can be searched as soon as indexing finishes.")
+    what = "Manual uploaded. It" if len(uploads) == 1 else f"{len(uploads)} manuals uploaded. Each"
+    flash(f"{what} can be searched as soon as indexing finishes.")
     return redirect(url_for("vehicles.edit", vehicle_id=vehicle_id, _anchor="manuals"))
 
 

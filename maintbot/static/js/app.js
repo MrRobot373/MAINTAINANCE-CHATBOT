@@ -33,6 +33,8 @@ function showFaults(name, systems) {
 }
 
 function setUpMachine() {
+  const decal = document.querySelector(".decal");
+  decal.style.setProperty("--letters", Math.max(decal.textContent.length, 5));
   const systems = [...new Set(page.faults.map((f) => f.system))];
   const zones = page.hotspots.filter((z) => z.systems.some((s) => systems.includes(s)));
   const placed = new Set(zones.flatMap((z) => z.systems));
@@ -49,10 +51,72 @@ function setUpMachine() {
   else showFaults("", systems);
 }
 
+/* Manual viewer, beside the chat */
+
+const pagePicture = (id, number) => `/manuals/${id}/pages/${number}`;
+let open = null; // the manual on show: { id, title, pages, number }
+
+function turnTo(number) {
+  open.number = Math.min(Math.max(number || 1, 1), open.pages);
+  $("pageNumber").value = open.number;
+  $("pageBack").disabled = open.number === 1;
+  $("pageNext").disabled = open.number === open.pages;
+  $("viewerFile").href = `/manuals/${open.id}#page=${open.number}`;
+  $("viewerProblem").hidden = true;
+  Object.assign($("viewerPage"), { hidden: false, alt: `Page ${open.number} of ${open.title}`, src: pagePicture(open.id, open.number) });
+  $("machine").scrollTop = 0;
+}
+
+function showViewer(visible) {
+  $("viewer").hidden = !visible;
+  $("overview").hidden = visible;
+}
+
+/* A link that opens the viewer, or the file itself for text manuals and new tabs. */
+function manualLink(id, number, text) {
+  const link = el("a", { href: `/manuals/${id}${number ? `#page=${number}` : ""}`, target: "_blank", rel: "noopener", textContent: text });
+  openInViewer(link, id, number);
+  return link;
+}
+
+function openInViewer(link, id, number) {
+  const manual = page.manuals.find((m) => m.id === id);
+  if (!manual?.pages) return;
+  link.addEventListener("click", (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    open = { ...manual };
+    $("viewerTitle").textContent = manual.title;
+    $("pageCount").textContent = `of ${manual.pages}`;
+    $("pageNumber").max = manual.pages;
+    showViewer(true);
+    toggleMachine(true);
+    turnTo(number);
+    $("viewerTitle").focus();
+  });
+}
+
+$("viewerPage").addEventListener("error", () => {
+  $("viewerPage").hidden = true;
+  $("viewerProblem").hidden = false;
+});
+$("viewerClose").addEventListener("click", () => {
+  showViewer(false);
+  toggleMachine(false);
+});
+$("pageBack").addEventListener("click", () => turnTo(open.number - 1));
+$("pageNext").addEventListener("click", () => turnTo(open.number + 1));
+$("pageNumber").addEventListener("change", () => turnTo(Number($("pageNumber").value)));
+$("pager").addEventListener("submit", (event) => {
+  event.preventDefault();
+  turnTo(Number($("pageNumber").value));
+});
+for (const link of document.querySelectorAll("a[data-manual]")) openInViewer(link, Number(link.dataset.manual), 1);
+
 function toggleMachine(open) {
   document.body.classList.toggle("show-machine", open);
   $("showMachine").setAttribute("aria-expanded", String(open));
-  $("showMachine").textContent = open ? "Back to chat" : "Machine";
+  $("showMachine").textContent = open ? "Back to chat" : "Vehicle";
 }
 
 /* Answers */
@@ -109,14 +173,12 @@ function sourceItem(source, n) {
   } else {
     const { manual, page: number } = source.fields;
     item.append(el("p", { className: "extract", textContent: source.text }));
-    const link = el("a", { href: `/manuals/${manual}${number ? `#page=${number}` : ""}`, target: "_blank", rel: "noopener" });
+    const link = manualLink(manual, number, number ? `Read page ${number} in the manual` : "Open the manual");
     if (number) {
       // Diagrams are not in the text, so show the page itself.
-      const picture = el("img", { loading: "lazy", src: `/manuals/${manual}/pages/${number}`, alt: `Page ${number} of the manual` });
+      const picture = el("img", { loading: "lazy", src: pagePicture(manual, number), alt: `Page ${number} of the manual` });
       picture.addEventListener("error", () => picture.remove());
-      link.append(picture, `Open the manual at page ${number}`);
-    } else {
-      link.append("Open the manual");
+      link.prepend(picture);
     }
     item.append(link);
   }
@@ -128,7 +190,7 @@ function createAnswer() {
   const extras = el("div");
   const root = el("article", { className: "answer" }, body, extras);
   $("thread").append(root);
-  const state = { text: "", sources: [], web: null };
+  const state = { text: "", sources: [] };
   let frame = 0;
 
   function render() {
@@ -171,19 +233,6 @@ function createAnswer() {
           el("summary", { textContent: count === 1 ? "1 source" : `${count} sources` }),
           ...state.sources.map((s, i) => sourceItem(s, i + 1))),
       );
-    }
-    if (state.web) {
-      if (state.web.links.length) {
-        const items = state.web.links.map((l) =>
-          el("li", {}, el("a", { href: l.url, textContent: l.title, target: "_blank", rel: "noopener noreferrer" })));
-        extras.append(el("p", { className: "note", textContent: "Web pages used" }), el("ul", { className: "links" }, ...items));
-      }
-      if (state.web.suggestions) {
-        const frameNode = el("iframe", { className: "suggestions", title: "Google Search suggestions" });
-        frameNode.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
-        frameNode.srcdoc = `<base target="_blank">${state.web.suggestions}`;
-        extras.append(frameNode);
-      }
     }
     if (state.text) {
       const copy = el("button", { type: "button", className: "quiet", textContent: "Copy" });
@@ -289,7 +338,6 @@ async function ask(text) {
       headers: { "Content-Type": "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf"]').content },
       body: JSON.stringify({
         messages: [...messages, { role: "user", content: text }].map(({ role, content }) => ({ role, content })),
-        web: $("web")?.checked ?? false,
       }),
       signal: controller.signal,
     });
@@ -302,7 +350,6 @@ async function ask(text) {
       for await (const [event, data] of readEvents(response)) {
         if (event === "sources") answer.state.sources = data.sources;
         else if (event === "token") answer.add(data.text);
-        else if (event === "web") answer.state.web = data;
         else if (event === "error") fail(data.message);
         else if (event === "done") [mode, finished] = [data.mode, true];
       }
@@ -321,7 +368,7 @@ async function ask(text) {
   if (answer.state.text) {
     messages.push(
       { role: "user", content: text },
-      { role: "assistant", content: answer.state.text, sources: answer.state.sources, web: answer.state.web, mode },
+      { role: "assistant", content: answer.state.text, sources: answer.state.sources, mode },
     );
     save();
   } else if (!$("question").value) {
@@ -355,7 +402,7 @@ function restore() {
       addQuestion(message.content);
     } else {
       const answer = createAnswer();
-      Object.assign(answer.state, { text: message.content, sources: message.sources || [], web: message.web });
+      Object.assign(answer.state, { text: message.content, sources: message.sources || [] });
       answer.finish(message.mode);
     }
   }
