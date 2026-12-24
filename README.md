@@ -12,6 +12,11 @@ page it came from.
 - **Works without a model.** With no API key, or if the model fails, it shows the matching extracts.
 - **Small.** One Python process, SQLite, no GPU and no PyTorch.
 
+![The manual open next to an answer](docs/images/manual-viewer.webp)
+
+**Guides:** [users](docs/user-guide.md), [engineers](docs/engineer-guide.md), [admins](docs/admin-guide.md),
+[operations](docs/operations.md) and the [test report](docs/test-report.md).
+
 ## Roles
 
 Each role can do everything the one above it can. Only admins create accounts; there is no public sign-up.

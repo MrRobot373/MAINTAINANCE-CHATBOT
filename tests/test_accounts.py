@@ -1,5 +1,6 @@
 import pytest
 
+from maintbot import reset_password
 from maintbot.config import Config
 from maintbot.web import create_app
 from tests.conftest import PASSWORD, Browser
@@ -159,3 +160,15 @@ def test_first_start_without_an_admin(tmp_path):
     app = create_app(Config(data_dir=tmp_path))
     assert "ADMIN_USERNAME" in Browser(app).get("/login").text
     assert (tmp_path / "secret_key").stat().st_mode & 0o077 == 0
+
+
+def test_password_recovery_on_the_server(app, config, monkeypatch, capsys):
+    monkeypatch.setenv("DATA_DIR", str(config.data_dir))
+    app.extensions["db"].run("UPDATE users SET active = 0 WHERE username = 'admin'")
+    assert reset_password.main(["nobody"]) == 1
+    assert reset_password.main(["admin"]) == 0
+    password = capsys.readouterr().out.strip().rsplit(" ", 1)[1]
+    admin = Browser(app, "admin", password)
+    assert admin.get("/users").location == "/profile"  # signed in, and must choose a new password
+    monkeypatch.setenv("DATA_DIR", str(config.data_dir / "elsewhere"))
+    assert reset_password.main(["admin"]) == 1

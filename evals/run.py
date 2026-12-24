@@ -47,7 +47,7 @@ def bundled_retriever(config: Config) -> Retriever:
 
 if __name__ == "__main__":
     config = Config()
-    result = evaluate(bundled_retriever(config), config.top_k)
+    result = evaluate(bundled_retriever(config), k=4)
     for question, found in result.pop("misses"):
         print(f"  not first: {question!r} -> {found}")
     for name, value in result.items():
