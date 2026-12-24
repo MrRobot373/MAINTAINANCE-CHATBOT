@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Repair answers from your own manuals{% endblock %}
+{% block body_class %}landing{% endblock %}
+{% macro img(name) %}{{ url_for('static', filename='img/landing/' ~ name) }}{% endmacro %}
+{% block head %}
+  <meta name="description" content="Pick a vehicle, describe the fault, and get an answer from its own manuals with the page it came from.">
+  <meta property="og:title" content="GMS Maintenance">
+  <meta property="og:description" content="Repair answers from your own manuals, with the page they came from.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="{{ url_for('static', filename='img/landing/share.png', _external=True) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/landing.css') }}">
+  <script src="{{ url_for('static', filename='js/landing.js') }}" type="module"></script>
+{% endblock %}
+{% block page %}
+<header class="top">
+  <a class="brand" href="{{ url_for('vehicles.index') }}">GMS Maintenance</a>
+  <a class="me" href="{{ url_for('accounts.login') }}">Sign in</a>
+</header>
+<main>
+  <section class="hero">
+    <div class="pitch">
+      <h1>Ask the manual what’s wrong.</h1>
+      <p>Pick the vehicle, say what it is doing, and get the likely fault, the precautions and the steps. Answers show the manual page they came from.</p>
+      <p class="doors"><a class="primary" href="{{ url_for('accounts.login') }}">Sign in</a> <a href="#proof">See an answer</a></p>
+    </div>
+    <div class="try">
+      <div class="rig">
+        <img src="{{ img('sy35u.webp') }}" width="536" height="484" alt="SANY SY35U mini excavator" fetchpriority="high">
+        {% for z in demo %}<button type="button" class="zone" data-zone="{{ loop.index0 }}" data-x="{{ z.x }}" data-y="{{ z.y }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ z.name }}</button>{% endfor %}
+      </div>
+      <div class="found" aria-live="polite">
+        {% for z in demo %}
+        <dl data-fault="{{ loop.index0 }}" {% if not loop.first %}hidden{% endif %}>
+          <div class="symptom"><dt>Symptom</dt><dd>{{ z.fault.symptom }}</dd></div>
+          <div><dt>Check</dt><dd>{{ z.fault.inspection }}</dd></div>
+          <div><dt>Fix</dt><dd>{{ z.fault.action }}</dd></div>
+        </dl>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="proof" id="proof">
+    <h2>An answer you can check</h2>
+    <p class="lead">A real question about a 1944 Willys Jeep, answered from its 243-page manual. Press the number in an answer and the page opens beside it.</p>
+    <div class="pair">
+      <div class="talk">
+        <p class="asked">What tire pressure should I use?</p>
+        <p class="said">Use 35 psi (about 2.4 bar) cold, front and rear <b class="mark">1</b></p>
+      </div>
+      <figure>
+        <div class="paper"><img src="{{ img('manual-page.webp') }}" width="1160" height="890" loading="lazy" alt="Page 62 of the Jeep manual. The highlighted line reads: Inflate tires to 35 pounds, cold."><i aria-hidden="true"></i></div>
+        <figcaption><b class="mark">1</b> TM 9-803 Maintenance manual, page 62 of the file</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="roles">
+    <h2>One fault, the right answer for each person</h2>
+    <p class="lead">“The low brake pressure light is flashing.”</p>
+    <div class="pair">
+      <div class="role stop">
+        <h3>A worker is told to stop</h3>
+        <p>Park on level ground, chock the wheels, lower the load and take out the key. Do not drive it. Report the light to a technician.</p>
+      </div>
+      <div class="role">
+        <h3>A technician is told how to repair it</h3>
+        <p>What the light means on this machine, which tests to run and in what order, which figures to look for, and the pages to follow.</p>
+      </div>
+    </div>
+    <p class="after">Engineers add vehicles and manuals. Admins decide who gets in and what the AI is given.</p>
+  </section>
+
+  <section class="any">
+    <h2>If it has a manual, it fits</h2>
+    <p class="lead">Cars, motorcycles, trucks, excavators, cranes, tractors. Upload the owner, service and parts manuals for each one. Answers never mix vehicles.</p>
+    <ul>
+      {% for file, name, w, h in [('harley-wla', 'Motorcycle', 620, 375), ('willys-mb', 'Car', 620, 400), ('freightliner-m915a2', 'Truck', 620, 451), ('caterpillar-130g', 'Motor grader', 620, 311), ('caterpillar-dv43', 'Forklift', 620, 254)] %}
+      <li><img src="{{ img(file ~ '.webp') }}" width="{{ w }}" height="{{ h }}" loading="lazy" alt="">{{ name }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="last">
+    <h2>What’s in the bay today?</h2>
+    <p class="doors"><a class="primary" href="{{ url_for('accounts.login') }}">Sign in</a></p>
+    <p>Accounts are created by your admin.</p>
+  </section>
+</main>
+<footer>
+  <p>Answers are guidance. Check figures and safety-critical work against the manual, and leave repairs to qualified people.</p>
+  <p>Drawings and the sample page come from US Army manuals in the public domain. Brand names belong to their owners.</p>
+</footer>
+{% endblock %}

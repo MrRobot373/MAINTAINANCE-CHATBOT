@@ -111,6 +111,7 @@ question ─► embedding + keywords ─► best extracts for this vehicle ─�
 | `maintbot/library.py`, `views/vehicles.py` | Vehicles, pictures, manuals, indexing |
 | `maintbot/knowledge.py` | Reads manuals and splits them into extracts |
 | `maintbot/embedder.py`, `retrieval.py` | Embeddings (MiniLM on ONNX) and hybrid search |
+| `maintbot/templates/landing.html`, `static/css/landing.css` | The public landing page, shown at `/` to visitors |
 | `maintbot/chat.py`, `llm.py`, `views/assistant.py` | Prompt, NVIDIA client, chat page |
 | `maintbot/settings.py`, `views/admin.py` | API keys, model and context settings |
 | `knowledge/` | The bundled SY35U data and the list of sample vehicles |

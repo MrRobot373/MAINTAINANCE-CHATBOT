@@ -24,7 +24,8 @@ CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
     "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
-PUBLIC = {"accounts.login", "health", "static"}
+# The front page shows visitors the landing page, and everyone else the vehicles.
+PUBLIC = {"accounts.login", "vehicles.index", "health", "static"}
 # Pages still open to someone who has to replace a temporary password.
 BEFORE_PASSWORD_CHANGE = {"accounts.profile", "accounts.change_password", "accounts.logout"}
 UPLOADS = {"vehicles.create", "vehicles.update", "vehicles.add_manual"}
