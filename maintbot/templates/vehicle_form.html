@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block title %}{{ "Manage " ~ vehicle.make ~ " " ~ vehicle.model if vehicle else "Add vehicle" }}{% endblock %}
+{% block content %}
+<header class="heading">
+  <h1>{{ vehicle.make ~ " " ~ vehicle.model if vehicle else "Add a vehicle" }}</h1>
+  {% if vehicle %}<a class="quiet" href="{{ url_for('assistant.show', vehicle_id=vehicle.id) }}">Open assistant</a>{% endif %}
+</header>
+
+<section class="panel" id="details">
+  <h2>Details</h2>
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('vehicles.update', vehicle_id=vehicle.id) if vehicle else url_for('vehicles.create') }}">
+    {{ ui.csrf() }}
+    {{ ui.error(error) }}
+    <div class="grid">
+      {{ ui.field("Make", "make", values.make or "", maxlength=60, placeholder="SANY") }}
+      {{ ui.field("Model", "model", values.model or "", maxlength=60, placeholder="SY35U") }}
+      {{ ui.field("Type", "type", values.type or "", maxlength=60, list="types", hint="Pick one or type your own") }}
+      <label class="input">
+        <span>Picture <small>optional</small></span>
+        <input type="file" name="image" accept="image/jpeg,image/png,image/webp">
+        <small>{% if vehicle and vehicle.image %}Choosing a new one replaces the current picture{% if vehicle.hotspots != '[]' %} and its clickable areas{% endif %}{% else %}JPG, PNG or WebP{% endif %}</small>
+      </label>
+    </div>
+    <datalist id="types">{% for t in types %}<option value="{{ t }}">{% endfor %}</datalist>
+    <label class="input">
+      <span>Notes <small>optional</small></span>
+      <textarea name="notes" rows="2" maxlength="1000">{{ values.notes or "" }}</textarea>
+    </label>
+    <button class="primary">{{ "Save details" if vehicle else "Add vehicle" }}</button>
+  </form>
+</section>
+
+{% if not vehicle %}
+<section class="panel">
+  <h2>Or start with samples</h2>
+  <p class="hint">Adds a motorcycle, a car, a truck, a grader and a forklift with real US Army manuals, downloaded from archive.org (about 35 MB). Vehicles already in the list are skipped.</p>
+  <form method="post" action="{{ url_for('vehicles.add_samples') }}">{{ ui.csrf() }}<button class="quiet">Add sample vehicles</button></form>
+</section>
+{% endif %}
+{% if vehicle %}
+<section class="panel" id="manuals" data-manuals="{{ url_for('vehicles.manual_status', vehicle_id=vehicle.id) }}">
+  <h2>Manuals</h2>
+  {% if manuals %}
+  <ul class="rows">
+    {% for m in manuals %}
+    <li>
+      <div>
+        <a href="{{ url_for('vehicles.open_manual', manual_id=m.id) }}" target="_blank" rel="noopener">{{ m.title }}</a>
+        <small class="{{ 'bad' if m.status == 'failed' }}" data-manual="{{ m.id }}" data-status="{{ m.status }}">
+          {%- if m.status == 'processing' %}Indexing, {{ m.progress }}% done
+          {%- elif m.status == 'failed' %}Not searchable. {{ m.note }}
+          {%- else %}{{ m.pages ~ (" page. " if m.pages == 1 else " pages. ") if m.pages else "" }}Ready to search. {{ m.note }}{% endif -%}
+        </small>
+      </div>
+      <form method="post" action="{{ url_for('vehicles.delete_manual', manual_id=m.id) }}" data-confirm="Delete {{ m.title }}? The assistant will stop using it.">
+        {{ ui.csrf() }}<button class="quiet">Delete</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">No manuals yet. Upload the owner, service and parts manuals so answers can quote them page by page.</p>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('vehicles.add_manual', vehicle_id=vehicle.id) }}#manuals" data-busy="Uploading">
+    {{ ui.csrf() }}
+    {{ ui.error(manual_error) }}
+    <div class="grid">
+      <label class="input"><span>Manuals</span><input type="file" name="file" accept=".pdf,.md,.txt" multiple required><small>One or more PDF, Markdown or text files, {{ max_mb }} MB together</small></label>
+      {{ ui.field("Title", "title", required=false, maxlength=150, hint="For a single file. Otherwise the file name is used") }}
+    </div>
+    <button class="primary">Upload</button>
+  </form>
+</section>
+
+<section class="panel" id="faults">
+  <h2>Fault records</h2>
+  <p class="hint">Write down fixes that worked, so the next person finds them.</p>
+  <details {% if fault_error %}open{% endif %}>
+    <summary>Add a fault record</summary>
+    <form method="post" action="{{ url_for('vehicles.add_fault', vehicle_id=vehicle.id) }}#faults">
+      {{ ui.csrf() }}
+      {{ ui.error(fault_error) }}
+      <div class="grid">
+        {{ ui.field("System", "system", fault.system or "", placeholder="Hydraulic", maxlength=500) }}
+        {{ ui.field("Part", "part", fault.part or "", placeholder="Boom cylinder", maxlength=500) }}
+        {{ ui.field("Symptom", "symptom", fault.symptom or "", placeholder="Boom drops slowly", maxlength=500) }}
+        {{ ui.field("Kind of issue", "issue", fault.issue or "", required=false, placeholder="Internal leak", maxlength=500) }}
+        {{ ui.field("What points to it", "clue", fault.clue or "", required=false, maxlength=500) }}
+        {{ ui.field("What to inspect", "inspection", fault.inspection or "", maxlength=500) }}
+        {{ ui.field("What fixes it", "action", fault.action or "", maxlength=500) }}
+      </div>
+      <button class="primary">Add record</button>
+    </form>
+  </details>
+  {% if faults %}
+  <ul class="rows">
+    {% for f in faults %}
+    <li>
+      <div>{{ f.symptom }}<small>{{ f.system }}, {{ f.part }}: {{ f.action }}</small></div>
+      <form method="post" action="{{ url_for('vehicles.delete_fault', vehicle_id=vehicle.id, fault_id=f.id) }}" data-confirm="Delete this fault record?">
+        {{ ui.csrf() }}<button class="quiet" aria-label="Delete record: {{ f.symptom }}">Delete</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<form class="danger" method="post" action="{{ url_for('vehicles.delete', vehicle_id=vehicle.id) }}" data-confirm="Delete {{ vehicle.make }} {{ vehicle.model }} with all its manuals and fault records? This cannot be undone.">
+  {{ ui.csrf() }}<button class="quiet bad">Delete this vehicle</button>
+</form>
+{% endif %}
+{% endblock %}

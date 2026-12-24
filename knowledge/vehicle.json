@@ -1,0 +1,14 @@
+{
+  "make": "SANY",
+  "model": "SY35U",
+  "type": "Mini excavator",
+  "notes": "",
+  "image": "sy35u.png",
+  "hotspots": [
+    {"name": "Engine bay", "x": 20, "y": 60, "systems": ["Engine", "Cooling", "Fuel", "DPF/Emissions"]},
+    {"name": "Cab", "x": 27, "y": 38, "systems": ["Electrical", "HVAC", "Monitor"]},
+    {"name": "Boom hydraulics", "x": 60, "y": 21, "systems": ["Hydraulic"]},
+    {"name": "Attachment", "x": 79, "y": 71, "systems": ["Auxiliary Hydraulics"]},
+    {"name": "Tracks", "x": 17, "y": 85, "systems": ["Final Drive"]}
+  ]
+}

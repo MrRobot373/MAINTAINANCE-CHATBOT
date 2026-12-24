@@ -1,6 +1,31 @@
 services:
   - type: web
     name: maintenance-chatbot
-    env: python
+    runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: python main.py
+    startCommand: gunicorn main:app
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: NVIDIA_API_KEY
+        sync: false # optional: admins can add keys on the site instead
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
+      # Without a disk, Render erases accounts, vehicles and manuals on every deploy and restart.
+      # Disks need a paid plan. To keep the data, uncomment these lines and set the plan:
+      # - key: DATA_DIR
+      #   value: /var/data
+    # plan: starter
+    # disk:
+    #   name: data
+    #   mountPath: /var/data
+    #   sizeGB: 5

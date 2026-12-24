@@ -1,0 +1,47 @@
+[
+  {
+    "make": "Harley-Davidson", "model": "WLA", "type": "Motorcycle", "image": "samples/harley-wla.webp",
+    "notes": "Sample vehicle. US Army manual from 1943, now in the public domain.",
+    "manuals": [{
+      "title": "TM 9-879 Maintenance manual",
+      "url": "https://archive.org/download/TM9-879/TM9-879_text.pdf",
+      "sha256": "bea7628eef982446dc324001af3e93ff5746353fb3f50963f2ab6a9c76310a4e"
+    }]
+  },
+  {
+    "make": "Willys", "model": "MB", "type": "Car", "image": "samples/willys-mb.webp",
+    "notes": "Sample vehicle: the original 4x4 Jeep. US Army manual from 1944, now in the public domain.",
+    "manuals": [{
+      "title": "TM 9-803 Maintenance manual",
+      "url": "https://archive.org/download/TM9-803/TM9-803.pdf",
+      "sha256": "f5364212a01a24939529f1c6ce6b683932c3a63d4b7b6b6cd295de182f02522e"
+    }]
+  },
+  {
+    "make": "Freightliner", "model": "M915A2", "type": "Truck", "image": "samples/freightliner-m915a2.webp",
+    "notes": "Sample vehicle. US Army operator's manual, approved for public release.",
+    "manuals": [{
+      "title": "TM 9-2320-363-10 Operator manual",
+      "url": "https://archive.org/download/manualzilla-id-5687840/5687840.pdf",
+      "sha256": "64808ab2a718578bc4a9493948ed9471bb9054b1626768e7dfed5abbab34f063"
+    }]
+  },
+  {
+    "make": "Caterpillar", "model": "130G", "type": "Motor grader", "image": "samples/caterpillar-130g.webp",
+    "notes": "Sample vehicle. US Army operator's manual, approved for public release.",
+    "manuals": [{
+      "title": "TM 5-3805-261-10 Operator manual",
+      "url": "https://archive.org/download/manualzilla-id-5888416/5888416.pdf",
+      "sha256": "70d8037ffa09f83564e80927b76177f6262283242289864e2e8e39e3971aee63"
+    }]
+  },
+  {
+    "make": "Caterpillar", "model": "DV43", "type": "Forklift", "image": "samples/caterpillar-dv43.webp",
+    "notes": "Sample vehicle. US Army operator's manual, approved for public release.",
+    "manuals": [{
+      "title": "TM 10-3930-641-10 Operator manual",
+      "url": "https://archive.org/download/manualzilla-id-5703114/5703114.pdf",
+      "sha256": "0e0b3f8ed54fb4645cfb93c25f71ce782d733cd35a0df18725dbd97750a9dd85"
+    }]
+  }
+]

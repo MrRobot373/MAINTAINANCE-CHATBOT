@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block title %}API keys{% endblock %}
+{% block content %}
+<header class="heading"><h1>API keys and model</h1></header>
+<p class="hint">
+  {%- if not keys and not server_key %}No key yet, so answers are copied straight from the manuals and fault records. Get a key at <a href="https://build.nvidia.com" target="_blank" rel="noopener">build.nvidia.com</a> and add it here.
+  {%- elif not readable %}<b class="bad">The key in use cannot be read, because the site's SECRET_KEY changed.</b> Delete it and add it again.
+  {%- else %}{{ usage.today }} question{{ '' if usage.today == 1 else 's' }} today, {{ usage.questions }} in the last 30 days.
+  {%- if usage.failed_today %} <b class="bad">{{ usage.failed_today }} today got no AI answer.</b> Latest reason: {{ usage.problem }}{% endif %}{% endif -%}
+</p>
+
+<section class="panel">
+  <h2>Keys</h2>
+  {% if keys or server_key %}
+  <ul class="rows">
+    {% for k in keys %}
+    <li>
+      <div>{{ k.label }}{% if k.active %} <mark>In use</mark>{% endif %}<small>Ends in {{ k.hint }}. Added {{ k.created_at[:10] }}</small></div>
+      {% if not k.active %}<form method="post" action="{{ url_for('admin.use_key', key_id=k.id) }}">{{ ui.csrf() }}<button class="quiet" aria-label="Use {{ k.label }}">Use</button></form>{% endif %}
+      <form method="post" action="{{ url_for('admin.delete_key', key_id=k.id) }}" data-confirm="Delete {{ k.label }}?{% if k.active %} It is in use.{% endif %}">{{ ui.csrf() }}<button class="quiet" aria-label="Delete {{ k.label }}">Delete</button></form>
+    </li>
+    {% endfor %}
+    {% if server_key %}<li><div>Server key{% if not keys|selectattr('active')|list %} <mark>In use</mark>{% endif %}<small>Set as NVIDIA_API_KEY on the server. Used when no key above is in use</small></div></li>{% endif %}
+  </ul>
+  {% endif %}
+  <form method="post" autocomplete="off">
+    {{ ui.csrf() }}
+    <div class="grid">
+      {{ ui.field("Name", "label", maxlength=60, placeholder="Workshop account") }}
+      {{ ui.field("NVIDIA API key", "key", type="password", maxlength=400, autocomplete="new-password", hint="Starts with nvapi-. Stored encrypted and never shown again") }}
+    </div>
+    <button class="primary">Add key and use it</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Model</h2>
+  <form method="post" action="{{ url_for('admin.model') }}">
+    {{ ui.csrf() }}
+    <div class="grid">{{ ui.field("NVIDIA model", "model", ai.model, maxlength=120, list="models", spellcheck="false", hint="Clear the box to see every model on offer. Not all of them can chat, so test after changing") }}</div>
+    <datalist id="models">{% for m in models %}<option value="{{ m }}">{% endfor %}</datalist>
+    <label class="choice"><input type="checkbox" name="think" {% if ai.think %}checked{% endif %}><span>Let the model think before it writes. Can help with hard faults, but answers may take up to a minute to start.</span></label>
+    <button class="primary">Save model</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Test</h2>
+  <p class="hint">Sends one short question with the key and model in use.</p>
+  <form method="post" action="{{ url_for('admin.test') }}" data-busy="Testing">{{ ui.csrf() }}<button class="primary">Test connection</button></form>
+</section>
+{% endblock %}

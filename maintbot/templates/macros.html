@@ -1,0 +1,11 @@
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro field(label, name, value='', type='text', hint='', required=true) %}
+<label class="input">
+  <span>{{ label }}{% if not required %} <small>optional</small>{% endif %}</span>
+  <input type="{{ type }}" name="{{ name }}" value="{{ value }}" {% if required %}required{% endif %} {{ kwargs|xmlattr }}>
+  {% if hint %}<small>{{ hint }}</small>{% endif %}
+</label>
+{% endmacro %}
+
+{% macro error(message) %}{% if message %}<p class="flash bad" role="alert">{{ message }}</p>{% endif %}{% endmacro %}
