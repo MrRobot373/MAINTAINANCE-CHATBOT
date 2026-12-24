@@ -2,7 +2,7 @@
 
 ## Sign in
 
-Your admin gives you a username and a temporary password. The first time you sign in, you choose your own
+Open the site and press **Sign in**. Your admin gives you a username and a temporary password. The first time you sign in, you choose your own
 password of at least 10 characters.
 
 <img src="images/sign-in.webp" width="700" alt="Sign-in page"> <img src="images/choose-password.webp" width="240" alt="Choosing a password on a phone">

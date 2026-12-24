@@ -11,7 +11,7 @@ NEW = {"name": "Asha", "username": "asha", "role": "technician", "password": "te
 def test_everything_needs_an_account(app):
     visitor = Browser(app)
     for rule in app.url_map.iter_rules():
-        if rule.endpoint in ("static", "health", "accounts.login"):
+        if rule.endpoint in ("static", "health", "accounts.login", "vehicles.index"):
             continue
         path = rule.rule
         for argument in rule.arguments:
@@ -130,17 +130,17 @@ def test_deactivating_signs_out_at_once(app):
     admin, worker = Browser(app, "admin"), Browser(app, "worker")
     worker_id = app.extensions["db"].one("SELECT id FROM users WHERE username = 'worker'")["id"]
     admin.post(f"/users/{worker_id}/access", role="worker")
-    assert "/login" in worker.get("/").location
+    assert "/login" in worker.get("/profile").location
     assert Browser(app, "worker").signed_in.status_code == 401
     admin.post(f"/users/{worker_id}/access", role="worker", active="on")
-    assert "/login" in worker.get("/").location  # the old session stays dead
+    assert "/login" in worker.get("/profile").location  # the old session stays dead
 
 
 def test_password_reset_signs_out(app):
     admin, worker = Browser(app, "admin"), Browser(app, "worker")
     worker_id = app.extensions["db"].one("SELECT id FROM users WHERE username = 'worker'")["id"]
     admin.post(f"/users/{worker_id}/password", password="temporary-2")
-    assert "/login" in worker.get("/").location
+    assert "/login" in worker.get("/profile").location
 
 
 def test_last_admin_cannot_be_removed(app):
@@ -172,3 +172,11 @@ def test_password_recovery_on_the_server(app, config, monkeypatch, capsys):
     assert admin.get("/users").location == "/profile"  # signed in, and must choose a new password
     monkeypatch.setenv("DATA_DIR", str(config.data_dir / "elsewhere"))
     assert reset_password.main(["admin"]) == 1
+
+
+def test_visitors_see_the_landing_page_without_site_data(app):
+    app.extensions["db"].run("UPDATE vehicles SET make = 'Private', notes = 'Private'")
+    page = Browser(app).get("/")
+    assert page.status_code == 200 and "Ask the manual" in page.text and "Private" not in page.text
+    assert page.text.count('class="zone"') == 5
+    assert "Private" in Browser(app, "worker").get("/").text  # signed-in people get their vehicles

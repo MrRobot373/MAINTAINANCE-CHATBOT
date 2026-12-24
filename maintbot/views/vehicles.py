@@ -1,6 +1,7 @@
 """Vehicle list, and the pages where engineers manage vehicles, manuals and fault records."""
 
 import io
+import json
 import sqlite3
 
 from flask import (
@@ -8,6 +9,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    g,
     jsonify,
     redirect,
     render_template,
@@ -18,7 +20,7 @@ from flask import (
 )
 
 from ..auth import requires
-from ..knowledge import render_page
+from ..knowledge import load_faults, render_page
 
 blueprint = Blueprint("vehicles", __name__)
 
@@ -64,8 +66,23 @@ def _manual_or_404(manual_id: int):
     return _db().one("SELECT * FROM manuals WHERE id = ?", manual_id) or abort(404, "That manual does not exist.")
 
 
+# The fault shown for each clickable area on the landing page, by part.
+LANDING_PARTS = ("Radiator", "Alternator", "Actuator", "Flow Setting", "Gearbox")
+
+
+def landing():
+    """The public page. It uses only files that ship with the app, never the site's own data."""
+    directory = current_app.extensions["settings"].seed_dir
+    zones = json.loads((directory / "vehicle.json").read_text(encoding="utf-8"))["hotspots"]
+    faults = {f["part"]: f for f in load_faults(directory / "faults.json")}
+    demo = [{**zone, "fault": faults[part]} for zone, part in zip(zones, LANDING_PARTS, strict=True)]
+    return render_template("landing.html", demo=demo)
+
+
 @blueprint.get("/")
 def index():
+    if g.user is None:
+        return landing()
     vehicles = _db().all(
         "SELECT v.*, (SELECT count(*) FROM manuals WHERE vehicle_id = v.id AND status = 'ready') AS manuals, "
         "(SELECT count(*) FROM faults WHERE vehicle_id = v.id) AS faults FROM vehicles v ORDER BY v.type, make, model"
